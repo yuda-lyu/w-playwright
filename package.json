@@ -1,12 +1,12 @@
 {
   "name": "w-playwright",
-  "version": "1.0.10",
+  "version": "1.0.11",
   "main": "dist/w-playwright.umd.js",
   "dependencies": {
     "playwright-core": "1.65.1"
   },
   "devDependencies": {
-    "w-package-tools": "^1.1.35"
+    "w-package-tools": "^1.1.36"
   },
   "scripts": {
     "test": "mocha --parallel \"test/*.test.mjs\" --timeout 180000",
