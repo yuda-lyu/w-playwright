@@ -8,8 +8,33 @@ A tool to launch Chromium-family browsers through Playwright with unified launch
 [![npm download](https://img.shields.io/npm/dm/w-playwright.svg)](https://npmjs.org/package/w-playwright) 
 [![jsdelivr download](https://img.shields.io/jsdelivr/npm/hm/w-playwright.svg)](https://www.jsdelivr.com/package/npm/w-playwright)
 
-## Documentation
-To view documentation or get support, visit [docs](https://yuda-lyu.github.io/w-playwright/global.html).
+## 定位
+以Playwright統一啟動、安裝與查找Chromium系瀏覽器之工具
+
+## 何時用 / 不適用
+- 適用:Node.js 程式經本套件啟動 Chromium 系瀏覽器(`launchChromium`;持久設定檔用 `launchChromiumPersistent`),不直接依賴 `playwright`
+- 適用:安裝 Playwright 受管瀏覽器(`ensureChromium`,支援離線部署),或查找本機已安裝之 Chrome、Edge(`findSystemChrome`)
+- 適用:測試中以替身取代真瀏覽器(`setBrowserTypeForTest`),或以啟動後鉤子對每個瀏覽器套相同處理(`onBrowserCreated`)
+- 不適用:Firefox 與 WebKit
+- 不適用:只想把 HTML 繪成 png,請用 `w-html2png`
+- 不適用:以 HTTP API 操控 Chrome 與滑鼠鍵盤,請用 `w-screenctl`
+- 不適用:e2e 之像素基準圖工具,請用 `w-package-tools-e2e`
+
+## API 一覽
+<!-- wpt:api:start files=WPlaywright.mjs -->
+
+| 名稱 | 參數 | 說明 |
+| --- | --- | --- |
+| WPlaywright.launchChromium | [opt], [opt.args], [opt.ignoreDefaultArgs], [opt.headless], [opt.channel], [opt.executablePath], [opt.lang], [opt.autoInstall], [opt.installDeps], [opt.installTimeout], [opt.debug], [opt.funLog], [opt.onTrace] | 以Playwright啟動Chromium系瀏覽器(經本套件之合併參數; 唯一之非持久啟動入口) |
+| WPlaywright.launchChromiumPersistent | userDataDir, [opt] | 以Playwright啟動持久設定檔之Chromium系瀏覽器(經本套件之合併參數; 唯一之持久啟動入口), 順序與失敗通道同launchChromium |
+| WPlaywright.getChromiumLaunchOptions | [opt], [opt.args], [opt.ignoreDefaultArgs], [opt.headless], [opt.channel], [opt.executablePath], [opt.lang], [opt.debug], [opt.funLog] | 取得合併後之Chromium啟動選項(新物件; 供檢視與診斷); 永不拋錯 |
+| WPlaywright.ensureChromium | [opt], [opt.kind], [opt.installDeps], [opt.timeout], [opt.debug], [opt.funLog], [opt.onTrace] | 安裝Playwright受管之瀏覽器(本套件所依之playwright-core指定之版本), 已安裝者Playwright不重複下載 |
+| WPlaywright.findSystemChrome | [opt], [opt.channel], [opt.executablePath], [opt.debug], [opt.funLog] | 以檔案存在判定系統Chrome或Edge之執行檔(路徑表同playwright-core); 不啟動瀏覽器; 永不拋錯 |
+| WPlaywright.getPlaywrightInfo |  | 取得診斷資訊(深凍結之防禦性複本, 與合併器之內部表不共用); 不啟動瀏覽器; 永不拋錯 |
+| WPlaywright.setBrowserTypeForTest | fake | 測試接縫: 以替身取代本套件所呼叫之BrowserType, 回傳還原函數; 不對外提供原始BrowserType |
+| WPlaywright.onBrowserCreated | hook | 註冊「瀏覽器建立後」之鉤子(可疊放), 回傳還原函數; 使用端以一行掛上, 不必各自包裝launch |
+
+<!-- wpt:api:end -->
 
 ## Core
 > 統一以 Playwright 啟動 Chromium 系瀏覽器之工具(啟動參數、瀏覽器之取得與檢查)。使用端一律 `import wpw from 'w-playwright'`,不直接依賴 `playwright`／`playwright-core`,不深層匯入 `src/`。
@@ -77,6 +102,31 @@ await context.close()
 
 //合併後之選項(可檢視; 不啟動)
 console.log(wpw.getChromiumLaunchOptions({ args: ['--disable-features=Translate'] }).args)
+```
+
+## 用法
+前置條件:本機已有 Playwright 受管之 headless shell(未給 `autoInstall` 時缺檔即拋 `E_BROWSER_MISSING`,不下載;取得方式見〈Installation〉)。
+
+```alias
+import wpw from 'w-playwright'
+
+async function test() {
+    let browser = await wpw.launchChromium({ headless: true })
+    try {
+        let page = await browser.newPage()
+        await page.setContent('<div>ok</div>')
+        console.log(await page.innerText('div'))
+        // => ok
+    }
+    finally {
+        await browser.close()
+    }
+}
+
+test()
+    .catch((err) => {
+        console.log(err)
+    })
 ```
 
 ## API
@@ -187,3 +237,6 @@ import readBadPassword from 'w-playwright/test/tools/readBadPassword.mjs'
 
 let r = await readBadPassword() //{ ok, bad, locked }; 非Windows或讀不到時ok為false
 ```
+
+## Documentation
+To view documentation or get support, visit [docs](https://yuda-lyu.github.io/w-playwright/global.html).
