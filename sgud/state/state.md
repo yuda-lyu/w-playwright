@@ -2,9 +2,10 @@
 
 本檔記載當前已開發功能之最新狀態(只記現況、不寫過程;過程見 `sgud/exp/experience.md`).藍圖見 `sgud/rule/rulebook.md`.
 
-- 最近更新:2026-11-26(排程第 636 項:新增可疊放之啟動後鉤子 `onBrowserCreated`〔R-PW-HOOK〕、安裝整體上限與常數 `INSTALL_BUDGET_MS`／`LAUNCH_HOOK_TIMEOUT_MS`〔R-PW-BUDGET〕;前一項為第 585 項:啟動預設帶 `--lang=<主機系統語系>`,R-PW-LANG;再前為第 440 項:`playwright-core` 升至 1.65.1).版本以 `package.json` 為準;發布與 `dist` 由發布流程產製.本輪未改 `package.json` 版本(發布由主控);使用端取得本項須待發布與升版.
-- 最近一次驗證(2026-11-26,第 636 項):本庫根與 `npm pack` 發布包解開之目錄之全套各 277 passing、0 failing、0 pending(`api-autoInstall` 之 3 個會真下載之案未跑〔不得實際下載瀏覽器〕,其無下載之案 1/1 綠);eslint 0 問題;private-guard CLEAN;變異 39 個全擊殺(清單見帳本).
-- 依賴:`playwright-core` 精確 `1.65.1`(內建 Chromium 159.0.8154.6、revision 1255);dev `w-package-tools`.不依 wsemi.
+- 最近更新:2026-12-11(排程第 1041 項:`playwright-core` 升至 1.65.2;內附表只改版本字串,啟動開關與瀏覽器 revision 不變).前一項為 2026-11-26(排程第 636 項:新增可疊放之啟動後鉤子 `onBrowserCreated`〔R-PW-HOOK〕、安裝整體上限與常數 `INSTALL_BUDGET_MS`／`LAUNCH_HOOK_TIMEOUT_MS`〔R-PW-BUDGET〕;前一項為第 585 項:啟動預設帶 `--lang=<主機系統語系>`,R-PW-LANG;再前為第 440 項:`playwright-core` 升至 1.65.1).版本以 `package.json` 為準;發布與 `dist` 由發布流程產製.本輪未改 `package.json` 版本(發布由主控);使用端取得本項須待發布與升版.
+- 最近一次驗證(2026-12-11,第 1041 項):本庫根全套連跑 2 次各 277 passing、0 failing、0 pending(排除 4 案:`api-autoInstall` 之 3 個會真下載之案、`api-realChromeGuard` 之真 Chrome 案〔當次不得下載瀏覽器、不得啟動安裝版瀏覽器〕;**1.65.2 下真下載與真 Chrome 尚無採認之驗證,發布前之全套須跑到並通過**);其中 `api-pwDrift` 9/9;改動之檔 eslint 0 問題;變異 1 個(版本字串)被殺;`npm pack` 解開之目錄本次未跑.
+- 前次驗證(2026-11-26,第 636 項,1.65.1):本庫根與 `npm pack` 發布包解開之目錄之全套各 277 passing(`api-autoInstall` 之 3 個真下載案未跑);private-guard CLEAN;變異 39 個全擊殺(清單見帳本).
+- 依賴:`playwright-core` 精確 `1.65.2`(內建 Chromium 159.0.8154.6、revision 1255);dev `w-package-tools`.不依 wsemi.
 
 ## 功能與帳本條目
 
@@ -12,7 +13,7 @@
 |---|---|---|---|
 | 合併(恰一串 `--disable-features`＋守門;legacy 環境變數下之預設 enable 依 `enableLegacyOmit`) | R-PW-MERGE 01～09 | 完成 | `unit-mergeFeatures`、`api-pwDrift`、`api-realChromeGuard` |
 | 啟動語系預設(未給 `--lang` 時補主機系統語系;`opt.lang` 指定或 `false` 關閉;呼叫端 `args` 優先;`getPlaywrightInfo().systemLang`) | R-PW-LANG 01～09 | 完成(headless shell revision 1255 實測;真 Chrome／Edge／完整 Chromium、有頭、非 Windows 未驗) | `unit-lang`、`api-lang`、`api-pwDrift` |
-| 內附表與版本比對 | R-PW-TABLE | 完成(1.65.1;表之變更見帳本) | `api-pwDrift`、`unit-env`、`unit-pkg` |
+| 內附表與版本比對 | R-PW-TABLE | 完成(1.65.2;表之變更見帳本) | `api-pwDrift`、`unit-env`、`unit-pkg` |
 | 環境拒絕(PWDEBUG、SELENIUM_REMOTE_URL) | R-PW-ENV | 完成 | `unit-env` |
 | 兩入口同一順序 | R-PW-ORDER | 完成 | `unit-env`、`unit-logonGuard` |
 | 輸入檢測 | R-PW-OPT | 完成 | `unit-opt` |
@@ -29,7 +30,7 @@
 | 全庫:只經 w-playwright | R-PW-ONLY | **未做**(遷移輪 M1～M6) | 盤點指令見帳本 |
 | 全庫:使用端接線測試 | R-PW-WIRING | **未做**(遷移輪) | — |
 
-## 守門之實證(Windows 11;皆無頭;經本套件合併參數;錯誤密碼次數前後讀取;現況為 Playwright 1.65.1 下之結果,1.64.1 下之舊結果見經驗檔)
+## 守門之實證(Windows 11;皆無頭;經本套件合併參數;錯誤密碼次數前後讀取;下表為 Playwright 1.65.1 下之結果,1.65.2 之啟動開關與 revision 逐位相同但真 Chrome／Edge／完整 Chromium 未重跑;1.64.1 下之舊結果見經驗檔)
 
 | 日期 | 瀏覽器 | 通道 | 版本 | 生效之 disable | 增量 |
 |---|---|---|---|---|---|

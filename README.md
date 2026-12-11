@@ -54,7 +54,7 @@ A tool to launch Chromium-family browsers through Playwright with unified launch
 > - 補入之位置:呼叫端其餘 `args` 之後、`--enable-features` 與合併 `--disable-features` 之前(後者仍為最後一個元素)。兩個啟動入口與 `getChromiumLaunchOptions` 一致;`getPlaywrightInfo().systemLang` 呈現將補入之值。
 > - 結果隨主機之系統語系而變(156 時代即如此);需要跨機器一致者,請明確給 `lang` 或 `args: ['--lang=…']`。Chromium 會將語系正規化(如 `ja-JP` → `navigator.language` 為 `ja`)。
 
-> **版本**:`dependencies` 只有 `playwright-core` 精確 `1.65.1`;本套件內附該版之預設清單(`src/pwDefaults.mjs`),**實裝版本與內附表不同即拒絕啟動**(`E_PW_VERSION`;例如依賴樹以 overrides 換了版本)。升版只改本套件:改精確版本 → 本套件測試 `api-pwDrift` 轉紅並印出新清單 → 更新內附表 → 全套綠(含 `api-realChromeGuard` 實際通過)→ 發布。
+> **版本**:`dependencies` 只有 `playwright-core` 精確 `1.65.2`;本套件內附該版之預設清單(`src/pwDefaults.mjs`),**實裝版本與內附表不同即拒絕啟動**(`E_PW_VERSION`;例如依賴樹以 overrides 換了版本)。升版只改本套件:改精確版本 → 本套件測試 `api-pwDrift` 轉紅並印出新清單 → 更新內附表 → 全套綠(含 `api-realChromeGuard` 實際通過)→ 發布。
 
 ## Installation
 
@@ -63,9 +63,9 @@ A tool to launch Chromium-family browsers through Playwright with unified launch
 npm i w-playwright
 ```
 
-1. **安裝即帶入 playwright-core 1.65.1**(經本套件之 `dependencies`,精確版本)。使用端不需、也不應另裝 `playwright` 或 `playwright-core`。
+1. **安裝即帶入 playwright-core 1.65.2**(經本套件之 `dependencies`,精確版本)。使用端不需、也不應另裝 `playwright` 或 `playwright-core`。
 2. **受管瀏覽器之取得**(無頭預設用之 headless shell;有頭或 `channel: 'chromium'` 用之完整 Chromium):由本套件所依之 playwright-core 下載,請用 `await wpw.ensureChromium()`(headless shell)或 `await wpw.ensureChromium({ kind: 'chromium' })`(完整 Chromium);或啟動時給 `autoInstall: true`(缺檔時安裝一次再啟動)。**自動安裝預設關**:未安裝而啟動即 `E_BROWSER_MISSING`。**不要用 `npx playwright install`**(依賴樹中他版被提升時會下載到不同版本之瀏覽器)。
-   - 下載由 Playwright 自其 CDN(`cdn.playwright.dev`)取得;其完整性檢查為檔案大小(Content-Length)、解壓與標記檔,**無雜湊校驗**(1.65.1 `lib/coreBundle.js` 讀碼),與自有套件之〈外部執行檔〉規格不同(該規格對 Playwright 自管之瀏覽器加註例外)。
+   - 下載由 Playwright 自其 CDN(`cdn.playwright.dev`)取得;其完整性檢查為檔案大小(Content-Length)、解壓與標記檔,**無雜湊校驗**(1.65.2 `lib/coreBundle.js` 讀碼),與自有套件之〈外部執行檔〉規格不同(該規格對 Playwright 自管之瀏覽器加註例外)。
    - 安裝子行程以 `process.execPath` 執行本套件所依之 `playwright-core/cli.js install --no-remove …`,隱藏視窗;`--no-remove` 使本機其他 Playwright 版本之瀏覽器不被移除。
    - **安裝有整體上限**(`INSTALL_BUDGET_MS`,15 分鐘):`autoInstall` 與 `ensureChromium` 預設皆受此限,逾時即結束安裝子行程樹並 reject `E_INSTALL`(見〈安裝預算與建議之 before 時限〉)。
    - Linux 缺系統相依時:`ensureChromium({ installDeps: true })` 或啟動時 `installDeps: true`(執行 `install-deps chromium`,可能需 sudo;預設關)。
@@ -215,7 +215,7 @@ restore() //只移除自己這一份; 重複呼叫無作用
 
 ## 驗證狀態
 
-守門之生效以「經本套件參數啟動一次 → `chrome://version` 之『指令列變化版本』(生效之覆寫)之 disable 集合 ⊇ 內附表預設 ∪ 守門 → 錯誤密碼次數前後增量 0」驗證。已驗之組合(2026-11-21,Playwright 1.65.1,Windows 11,無頭;**未列者不視為已證**):
+守門之生效以「經本套件參數啟動一次 → `chrome://version` 之『指令列變化版本』(生效之覆寫)之 disable 集合 ⊇ 內附表預設 ∪ 守門 → 錯誤密碼次數前後增量 0」驗證。已驗之組合(2026-11-21,Playwright 1.65.1,Windows 11,無頭;**未列者不視為已證**。現依賴之 1.65.2,其啟動開關與瀏覽器 revision 和 1.65.1 相同):
 
 | 瀏覽器 | 通道 | 版本 | 結果 |
 |---|---|---|---|

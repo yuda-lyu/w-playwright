@@ -1,10 +1,10 @@
 {
   "name": "w-playwright",
-  "version": "1.0.14",
+  "version": "1.0.15",
   "description": "以Playwright統一啟動、安裝與查找Chromium系瀏覽器之工具",
   "main": "dist/w-playwright.umd.js",
   "dependencies": {
-    "playwright-core": "1.65.1"
+    "playwright-core": "1.65.2"
   },
   "devDependencies": {
     "w-package-tools": "^1.1.40"

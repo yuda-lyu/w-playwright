@@ -50,6 +50,15 @@
 9. **鉤子套在 `launchWithInstall` 之外**(`withHooks`):使「安裝後再啟動」之失敗嘗試不產生瀏覽器、不呼叫鉤子,自然只對最終成功者套一次;巢狀之 `next(o)` 以 `useOverride=false` 辨識內層而不套(外層對最終回傳者套一次).變異 H17(每次嘗試皆套)由測試抓到.
 10. **`withHooks` 須於呼叫當下同步呼叫 `run()`**:登入守門與最後檢查之「檢查至呼叫 BrowserType 之間不再執行任何呼叫端回調」依賴 `launchWithInstall` 之同步進入;`await run()` 為其首個敘述,保留該性質(`unit-env`、`unit-setBrowserTypeForTest` 之回調改環境案全綠為證).
 
+## 一之五、升至 playwright-core 1.65.2(2026-12-11,第 1041 項)
+
+1. **先列兩版之全部差異檔,再比關鍵檔雜湊**:`git diff --no-index --numstat <舊版夾> <新版夾>` 列出差異,`sha256sum` 比 `lib/coreBundle.js`、`browsers.json`、`cli.js`;相同者升版核對清單①～⑤即逐位相同,仍以 `api-pwDrift` 驗真命令列.舊版可取自仍裝舊版之他套件 `node_modules`(唯讀).
+2. **修補版仍會改程式**:1.65.2 只換第三方打包件(`lib/utilsBundle.js` 之 cross-spawn);「`coreBundle.js` 相同」須另查該打包件之使用者(Grep `coreBundle.js` 之 `utilsBundle` 取用名),才能說啟動路徑不受影響——啟動瀏覽器走 `childProcess.spawn`,不經 cross-spawn.
+3. **版本字串不只在內附表**:`test/unit-pkg.test.mjs` 寫死 `playwright-core` 之版本,只改表仍紅,且訊息不是 `E_PW_VERSION`.
+4. **不得下載、不得啟動安裝版瀏覽器時之全套**:`npm test` 含 `api-autoInstall` 之 3 個真下載案與 `api-realChromeGuard` 之真 Chrome 案;直接起 mocha 並以 `--grep <4 案之樣式> --invert` 排除(引數以陣列傳,中文案名不經 shell),另以 `NODE_OPTIONS=--require` 預載守門拒起非 headless shell 之瀏覽器、記錄啟動次數,先以不存在路徑之 `chrome.exe` 自驗擋得到.
+5. **同一限制也及於全套以外會起測試之工具(變異重跑)**:本次以 `mutcheck --rerun` 重跑而未再給 `--test-files`,當時之工具回到整套 `npm test`,真下載與真 Chrome 案因此執行,違反當次禁令.工具其後已修(沿用前次之測試檔,舊格式結果則拒跑);派工中重跑仍先確認實際之測試指令(`--dry` 只列變異、不印指令;以 `--test-files` 明給,跑完讀 `result.json` 之 `testCmd`),並對該次執行同樣預載守門(拒整套 `npm test`、`api-` 測試檔與非 headless shell 之瀏覽器).
+6. **刪 `version` 之類使入口提早 reject 之變異,等事件之案會懸置**:首跑判 `timeout`;加 `--test-timeout`(本次 20000 毫秒,基準全程約 8 秒)後懸置案以紅案現形而被殺.
+
 ## 二、測試與驗證
 
 1. **真瀏覽器之守門驗證**:讀 `chrome://version` 之「指令列變化版本」(`#variations-cmd-section` 內之 base64 JSON,為生效之覆寫);headless shell 無此頁(`net::ERR_INVALID_URL`),只能驗命令列.錯誤次數於啟動時即增加,關閉後以 1 秒間隔讀 8 次作否定斷言之觀察窗.

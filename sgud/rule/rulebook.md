@@ -46,10 +46,11 @@
 ### R-PW-TABLE 內附表與版本(設計 §3.2)
 
 - `src/pwDefaults.mjs` 對應 `package.json` 之 `playwright-core` 精確版本;實裝版本 ≠ 表即拒絕啟動 `E_PW_VERSION`(F1).表不由腳本產生.
-- 升版流程:以 `npm i playwright-core@<版> --save-exact` 改精確版本(不得改宣告後 `npm i`,會繞過冷卻期)→ `api-pwDrift` 轉紅並印出實際清單與靜態抽取 → 人工更新表 → 全套綠(含 `api-realChromeGuard` 實際通過)→ 發布 → 全庫連動.
+- 升版流程:以 `npm i playwright-core@<版> --save-exact` 改精確版本(不得改宣告後 `npm i`,會繞過冷卻期)→ `api-pwDrift` 轉紅並印出實際清單與靜態抽取 → 人工更新表(同時改 `test/unit-pkg.test.mjs` 寫死之版本字串) → 全套綠(含 `api-realChromeGuard` 實際通過)→ 發布 → 全庫連動.
 - 表之鍵:`version`、`disableFeatures`、`enableFeatures`、`enableLegacyEnv`、`enableLegacyOmit`(legacy 環境變數為真時 Playwright 自預設 enable 省略之項)、`guardFeatures`、`channels`.
 - 升版核對清單(每次升版逐項,人工讀 `node_modules/playwright-core/lib/coreBundle.js`;Playwright 之 release notes 不載啟動開關之變動,1.65.1 即然):①`chromiumSwitches.ts` 段之 `disabledFeatures`、`enabledFeatures()`(含條件式項目,如 legacy 環境變數省略何項);②registry 之 Chromium 系通道全集與 Windows 前綴/後綴(`_findChrome.mjs` 所仿);③錯誤訊息詞 `Executable doesn't exist at`、`Host system is missing dependencies`、`Missing system dependencies`(`_launchCore.mjs` 之比對);④CLI 選項 `--no-remove`、`--only-shell`、`--no-shell`、`install-deps`;⑤本套件取用之內部介面:`playwright-core/lib/coreBundle` 之 `utils.debugMode`、`registry.registryDirectory`、`registry.registry.findExecutable`、package `exports` 仍列 `./lib/coreBundle`;⑥`api-pwDrift` 之 legacy 隔離行程案(真命令列)與真 Chrome／Edge／完整 Chromium 之一次性守門實證.
 - 表之變更紀錄:1.64.1 → 1.65.1(第 440 項,2026-11-21):disable 18 → 16 項(去 `DialMediaRouteProvider`、`GlobalMediaControls`、`BlockOriginHeaderModificationOnRedirect`、`Translate`、`AutoDeElevate`;增 `HttpsFirstBalancedModeAutoEnable`、`TcpPortRandomizationWin`、`PreconnectToSearch`);enable 1 → 2 項(增 `SkipListAccountsWithoutGaiaCookies`,且 legacy 環境變數自此只省略 `CDPScreenshotNewSurface`、不再整串省略 → 新增 `enableLegacyOmit` 與 R-PW-MERGE 07 之修正);`channels` 10 項不變;registry 之 Chrome/Edge 路徑不變.
+- 表之變更紀錄:1.65.1 → 1.65.2(第 1041 項,2026-12-11):只改 `version`;`disableFeatures`(16 項)、`enableFeatures`(2 項)、`enableLegacyEnv`、`enableLegacyOmit`、`guardFeatures`、`channels`(10 項)皆不變.兩版之 `lib/coreBundle.js`、`browsers.json`、`cli.js` 逐位相同(sha256),故升版核對清單①～⑤逐項相同;差異只在第三方打包檔 `lib/utilsBundle.js`(cross-spawn 7.0.6 → 7.1.0,於套件內只供 MCP 之 `StdioClientTransport`,不在啟動瀏覽器之路徑)、traceViewer 介面檔與 `package.json` 之版本號;瀏覽器 revision 1255 不變.
 - 測試:`api-pwDrift`(未合併之基準與表逐項相同、靜態抽取一致、legacy 隔離行程之真命令列)、`unit-env`(版本不符)、`unit-pkg`(依賴精確版).變異 M8.
 
 ### R-PW-ENV 環境(設計 §2.2 第②步、F14、F15)

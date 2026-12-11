@@ -1,12 +1,12 @@
 //pwDefaults, 內附表: playwright-core(精確版本)之Chromium預設--disable-features與--enable-features, 以及本套件一律加入之守門功能
-//來源: playwright-core 1.65.1 之 lib/coreBundle.js 內 chromiumSwitches.ts 段(disabledFeatures陣列與chromiumSwitches之--enable-features組成)
+//來源: playwright-core 1.65.2 之 lib/coreBundle.js 內 chromiumSwitches.ts 段(disabledFeatures陣列與chromiumSwitches之--enable-features組成)
 //升版流程(如第440項): 改package.json之playwright-core精確版本 → 本套件api-pwDrift轉紅並印出新清單 → 人工更新本檔 → 全套測試綠(含api-realChromeGuard實際通過) → 發布
 //本檔不由腳本產生(dspec自有套件之發布與建置腳本規則1)
 
 let pwDefaults = {
 
     //version, 本表對應之playwright-core精確版本, 執行期實裝版本不同即拒絕啟動(E_PW_VERSION)
-    version: '1.65.1',
+    version: '1.65.2',
 
     //disableFeatures, Playwright預設之--disable-features項目(依原順序)
     disableFeatures: [
@@ -34,7 +34,7 @@ let pwDefaults = {
         'SkipListAccountsWithoutGaiaCookies',
     ],
 
-    //enableLegacyEnv, 決定是否省略enableLegacyOmit之項之環境變數名(Playwright於每次啟動時讀取; 1.65.1之enabledFeatures()以其真值省略CDPScreenshotNewSurface, 餘項仍給)
+    //enableLegacyEnv, 決定是否省略enableLegacyOmit之項之環境變數名(Playwright於每次啟動時讀取; 1.65.2之enabledFeatures()以其真值省略CDPScreenshotNewSurface, 餘項仍給)
     enableLegacyEnv: 'PLAYWRIGHT_LEGACY_SCREENSHOT',
 
     //enableLegacyOmit, 行程環境變數enableLegacyEnv為真值(非空字串)時Playwright自預設--enable-features省略之項; 其餘項仍給(1.64.1時僅一項而整串消失, 1.65.1起不再整串省略)
@@ -48,7 +48,7 @@ let pwDefaults = {
         'AutofillAiWalletPrivatePasses',
     ],
 
-    //channels, playwright-core 1.65.1可用之Chromium系通道全集(registry之chromium、chrome*、msedge*與別名chrome-for-testing)
+    //channels, playwright-core 1.65.2可用之Chromium系通道全集(registry之chromium、chrome*、msedge*與別名chrome-for-testing)
     channels: [
         'chromium',
         'chrome-for-testing',
