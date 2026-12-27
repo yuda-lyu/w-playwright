@@ -74,6 +74,8 @@ function isF1(v) {
 
 /**
  * 解析計時毫秒(N2範圍子型'timer'): 有限number或數字字串(轉值後使用, K4), 範圍0~2147483647; 回{ok, v}
+ *
+ * 0於各鍵表不限, 故字串須明給0才得0: 負者(含'-0'與轉值後為-0之'-1e-999')、非零而轉值後為0者('1e-999')皆無效
  */
 function parseTimer(v) {
     let n = null
@@ -82,8 +84,12 @@ function parseTimer(v) {
     }
     else if (typeof v === 'string') {
         let t = v.trim()
-        if (reNumStr.test(t)) {
+        if (reNumStr.test(t) && !t.startsWith('-')) {
             n = Number(t)
+            //指數之前含非零數字而得0者
+            if (n === 0 && /^[^eE]*[1-9]/.test(t)) {
+                n = null
+            }
         }
     }
     if (n === null || !Number.isFinite(n) || n < 0 || n > TIMER_MAX) {

@@ -12,6 +12,7 @@ import { parseLaunchOpt } from '../src/getChromiumLaunchOptions.mjs'
 import { coreRoot } from '../src/_pw.mjs'
 import { TIMER_MAX, _resetWarned } from '../src/_check.mjs'
 import { fakeSpawn } from './tools/fakeSpawn.mjs'
+import { flush, until } from './tools/until.mjs'
 
 
 //unit-installBudget: 安裝之整體預算(R-PW-BUDGET)——常數之取值與其依據(與Playwright原始碼一致)、autoInstall與ensureChromium之真實上限、兩次安裝共用預算、opt.installTimeout之檢測
@@ -25,17 +26,9 @@ let require = createRequire(import.meta.url)
 let errMissing = () => new Error('Executable doesn\'t exist at C:\\ms-playwright\\chromium_headless_shell-1255\\chrome-headless-shell.exe\nLooks like Playwright was just installed or updated.')
 let errDeps = () => new Error('Host system is missing dependencies to run browsers.\nPlease install them with the following command:')
 
-//flush, 讓出一次事件迴圈(setImmediate不受mock.timers影響)
-function flush() {
-    return new Promise((resolve) => setImmediate(resolve))
-}
 
-//until, 等到條件成立(以setImmediate輪流讓出, 不計時; 條件由被測物之事件決定, 不成立即永遠等, 由mocha逾時收掉)
-async function until(fn) {
-    while (!fn()) {
-        await flush()
-    }
-}
+//getManaged, 受管瀏覽器位置之替身: 取不到執行檔路徑者不核對, 一律視為存在(不依賴本機已裝之瀏覽器)
+let getManaged = () => ({ fp: '' })
 
 
 describe('unit-installBudget', function() {
@@ -163,7 +156,7 @@ describe('unit-installBudget', function() {
                 }
                 return 'browser'
             }
-            let deps = { platform: 'win32', now: () => 0, runInstall: (kind, s, timeout) => runInstall(kind, s, timeout, { spawn: sp, platform: 'win32' }) }
+            let deps = { platform: 'win32', now: () => 0, runInstall: (kind, s, timeout) => runInstall(kind, s, timeout, { spawn: sp, platform: 'win32', getManaged }) }
             let settled = null
             let pr = launchWithInstall({ headless: true }, st, launch, deps).then((v) => {
                 settled = { ok: v }
@@ -198,7 +191,7 @@ describe('unit-installBudget', function() {
                 }
                 return 'browser'
             }
-            let deps = { platform: 'win32', now: () => 0, runInstall: (kind, s, timeout) => runInstall(kind, s, timeout, { spawn: sp, platform: 'win32' }) }
+            let deps = { platform: 'win32', now: () => 0, runInstall: (kind, s, timeout) => runInstall(kind, s, timeout, { spawn: sp, platform: 'win32', getManaged }) }
             let settled = null
             let pr = launchWithInstall({ headless: true }, st, launch, deps).then((v) => {
                 settled = { ok: v }
@@ -223,7 +216,7 @@ describe('unit-installBudget', function() {
             let a = fakeSpawn([{ hang: true }])
             let evs = []
             let settled = null
-            let pr = ensureChromiumCore({ onTrace: (e) => evs.push(e.type) }, { spawn: a.sp, platform: 'win32' }).then((v) => {
+            let pr = ensureChromiumCore({ onTrace: (e) => evs.push(e.type) }, { spawn: a.sp, platform: 'win32', getManaged }).then((v) => {
                 settled = { ok: v }
             }, (err) => {
                 settled = { err }
@@ -242,7 +235,7 @@ describe('unit-installBudget', function() {
             let b = fakeSpawn([{ hang: true }])
             let evs2 = []
             let settled2 = null
-            let pr2 = ensureChromiumCore({ timeout: 0, onTrace: (e) => evs2.push(e.type) }, { spawn: b.sp, platform: 'win32' }).then((v) => {
+            let pr2 = ensureChromiumCore({ timeout: 0, onTrace: (e) => evs2.push(e.type) }, { spawn: b.sp, platform: 'win32', getManaged }).then((v) => {
                 settled2 = { ok: v }
             }, (err) => {
                 settled2 = { err }
@@ -264,7 +257,7 @@ describe('unit-installBudget', function() {
                 let a = fakeSpawn([{ hang: true }])
                 let evs = []
                 let settled = null
-                let pr = ensureChromiumCore({ onTrace: (e) => evs.push(e.type) }, { spawn: a.sp, platform: 'win32' }).then((v) => {
+                let pr = ensureChromiumCore({ onTrace: (e) => evs.push(e.type) }, { spawn: a.sp, platform: 'win32', getManaged }).then((v) => {
                     settled = { ok: v }
                 }, (err) => {
                     settled = { err }
@@ -293,13 +286,56 @@ describe('unit-installBudget', function() {
                 let a = fakeSpawn([{ code: 0 }, { code: 0 }])
                 let t = [2000, 5000]
                 let i = 0
-                await ensureChromiumCore({ kind: 'chromium', installDeps: true, timeout: 20000 }, { spawn: a.sp, platform: 'linux', now: () => t[Math.min(i++, 1)] })
+                await ensureChromiumCore({ kind: 'chromium', installDeps: true, timeout: 20000 }, { spawn: a.sp, platform: 'linux', getManaged, now: () => t[Math.min(i++, 1)] })
             }
             finally {
                 globalThis.setTimeout = orig
             }
             //兩個安裝計時器: 20000與20000-3000; 另有KILL_WAIT等不在此路徑
             assert.strict.deepStrictEqual(delays.filter((v) => v >= 1000), [20000, 17000])
+        })
+
+    })
+
+    describe('執行檔不在而再裝(R-PW-BUDGET 14)', function() {
+
+        it('R-PW-BUDGET 14: 再裝與其後之系統相依同在一個預算內: 各次之時限為剩餘毫秒; 耗盡者為1(不得變成不限); 不限者皆不計時', async function() {
+            //cost, 第一次安裝所耗毫秒(於判定執行檔時前進受控之時鐘)
+            let run = async (timeout, cost) => {
+                let clock = { t: 1000 }
+                let n = 0
+                let { sp } = fakeSpawn([{ code: 0 }, { code: 0 }, { code: 0 }])
+                let delays = []
+                let orig = globalThis.setTimeout
+                globalThis.setTimeout = (fn, ms, ...rest) => {
+                    delays.push(ms)
+                    //計時器本身不觸發(只驗所給之毫秒)
+                    return orig(() => {}, 0, ...rest)
+                }
+                try {
+                    await ensureChromiumCore({ installDeps: true, timeout }, {
+                        spawn: sp,
+                        platform: 'linux',
+                        now: () => clock.t,
+                        //執行檔於第二次安裝結束時(第3次取位置)才存在; 瀏覽器資料夾不存在, 故無標記檔可刪
+                        getManaged: () => {
+                            n++
+                            if (n === 1) {
+                                clock.t += cost
+                            }
+                            let root = path.resolve('./test/_tmp/installBudget-none')
+                            return n > 2 ? { fp: '' } : { fp: path.join(root, 'chromium-1', 'x', 'chrome'), root, name: 'chromium-1' }
+                        },
+                    })
+                }
+                finally {
+                    globalThis.setTimeout = orig
+                }
+                return delays
+            }
+            assert.strict.deepStrictEqual(await run(20000, 3000), [20000, 17000, 17000])
+            assert.strict.deepStrictEqual(await run(20000, 99999), [20000, 1, 1])
+            assert.strict.deepStrictEqual(await run(0, 3000), [])
         })
 
     })
@@ -326,8 +362,8 @@ describe('unit-installBudget', function() {
             }
         })
 
-        it('R-PW-BUDGET 11: 無效值(負數、NaN、Infinity、超過上限、布林、物件、陣列、空字串、非數字字串)→預設並以固定詞彙提示(不含傳入之值)', function() {
-            let bads = [-1, NaN, Infinity, TIMER_MAX + 1, true, false, {}, [], '', 'abc', ' ', '1,000', Symbol('s'), () => {}]
+        it('R-PW-BUDGET 11: 無效值(負數、非零而轉值後為0之字串、NaN、Infinity、超過上限、布林、物件、陣列、空字串、非數字字串)→預設並以固定詞彙提示(不含傳入之值)', function() {
+            let bads = [-1, NaN, Infinity, TIMER_MAX + 1, true, false, {}, [], '', 'abc', ' ', '1,000', '-0', '1e-999', '-1e-999', Symbol('s'), () => {}]
             for (let b of bads) {
                 let r = parse(b)
                 assert.strict.deepStrictEqual(r.v, INSTALL_BUDGET_MS, String(typeof b))

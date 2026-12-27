@@ -48,13 +48,15 @@ A tool to launch Chromium-family browsers through Playwright with unified launch
 > - `ignoreAllDefaultArgs` 與 Playwright 內部之 `__testHook*` 鍵一律刪除;自用鍵(`autoInstall`、`installDeps`、`installTimeout`、`lang`、`debug`、`funLog`、`onTrace`)不轉傳;`channel`、`executablePath` 恆為輸出之鍵(未給時為 `undefined`,使 Playwright 之全域預設啟動選項無法蓋過);其餘鍵原樣轉傳給 Playwright。
 > - 實際呼叫 Playwright 之前(合併與一切回調之後)同步再檢一次環境;`PLAYWRIGHT_LEGACY_SCREENSHOT` 於合併後改變者依現值重新合併。
 
-> **啟動語系(`--lang`)**:Chromium 159(Playwright 1.65.1 之 revision 1255)起**不再繼承主機之系統語系**,應用程式語系預設為 en-US(Playwright 1.64.1 之 revision 1248,Chromium 156,繼承主機;其間之版本未逐一驗證)。影響不只 `navigator.language`:generic 字族(`sans-serif` 等)依應用程式語系選字——例如 Windows 繁中主機上,`sans-serif` 之拉丁字由微軟正黑體變為 Arial、中文字由微軟正黑體變為 Microsoft YaHei(簡體字形),14px 單行之行高 19 → 16、寬度約 −6%,截圖與版面量測因而與 156 不同。Playwright 之 context 選項 `locale` 只改 `navigator.language`、**不改字型**,無法補救。故本套件於呼叫端**未給** `--lang` 時,命令列補恰一個 `--lang=<主機系統語系>`(取自 Node 之 `Intl.DateTimeFormat().resolvedOptions().locale`,如 `zh-TW`;取不到或不合語法時不補,不寫死任何語系),恢復 156 之行為:
+> **啟動語系(`--lang`)**:Chromium 159(Playwright 1.65.1 之 revision 1255)起**不再繼承主機之系統語系**,應用程式語系預設為 en-US(Playwright 1.64.1 之 revision 1248,Chromium 156,繼承主機;其間之版本未逐一驗證;Playwright 1.66.1 之 revision 1260,Chromium 161,同為 en-US)。影響不只 `navigator.language`:generic 字族(`sans-serif` 等)依應用程式語系選字——例如 Windows 繁中主機上,`sans-serif` 之拉丁字由微軟正黑體變為 Arial、中文字由微軟正黑體變為 Microsoft YaHei(簡體字形),14px 單行之行高 19 → 16、寬度約 −6%,截圖與版面量測因而與 156 不同(159 與 161 實測相同)。Playwright 之 context 選項 `locale` 只改 `navigator.language`、**不改字型**,無法補救。故本套件於呼叫端**未給** `--lang` 時,命令列補恰一個 `--lang=<主機系統語系>`(取自 Node 之 `Intl.DateTimeFormat().resolvedOptions().locale`,如 `zh-TW`;取不到或不合語法時不補,不寫死任何語系),恢復 156 之行為:
 > - 呼叫端 `args` 已含 `--lang`(`--lang=…`、`-lang=…`、大小寫、無值皆算)者原樣保留、不另補。
-> - `opt.lang`:語系字串(如 `'en-US'`、`'ja-JP'`;2～3 字母之語言碼加以 `-` 相接之子標籤,至多 35 字元)改補該語系;`false` 關閉本預設(回到 Chromium 159 之 en-US);無效值視為未給(`debug` 時提示)。`opt.lang` 與 `args` 之 `--lang` 並存時以 `args` 為準(`debug` 時提示)。
+> - `opt.lang`:語系字串(如 `'en-US'`、`'ja-JP'`;2～3 字母之語言碼加以 `-` 相接之子標籤,至多 35 字元)改補該語系;`false` 關閉本預設(回到 Chromium 159 起之 en-US);無效值視為未給(`debug` 時提示)。`opt.lang` 與 `args` 之 `--lang` 並存時以 `args` 為準(`debug` 時提示)。
 > - 補入之位置:呼叫端其餘 `args` 之後、`--enable-features` 與合併 `--disable-features` 之前(後者仍為最後一個元素)。兩個啟動入口與 `getChromiumLaunchOptions` 一致;`getPlaywrightInfo().systemLang` 呈現將補入之值。
 > - 結果隨主機之系統語系而變(156 時代即如此);需要跨機器一致者,請明確給 `lang` 或 `args: ['--lang=…']`。Chromium 會將語系正規化(如 `ja-JP` → `navigator.language` 為 `ja`)。
 
-> **版本**:`dependencies` 只有 `playwright-core` 精確 `1.65.2`;本套件內附該版之預設清單(`src/pwDefaults.mjs`),**實裝版本與內附表不同即拒絕啟動**(`E_PW_VERSION`;例如依賴樹以 overrides 換了版本)。升版只改本套件:改精確版本 → 本套件測試 `api-pwDrift` 轉紅並印出新清單 → 更新內附表 → 全套綠(含 `api-realChromeGuard` 實際通過)→ 發布。
+> **開啟外部網頁(WebRTC)**:網頁一建立 `RTCPeerConnection`,Chromium 即在全部網路介面監聽 UDP 5353 與臨時埠(無頭亦然)。Windows 上執行檔沒有防火牆規則者(受管之 `chrome-headless-shell.exe` 通常沒有)可能在桌面跳出授權視窗;已安裝之 Google Chrome 自帶 UDP 5353 之規則。不需要 WebRTC 者,於開頁前以 `await context.addInitScript(() => { delete window.RTCPeerConnection; delete window.webkitRTCPeerConnection })` 移除,主頁與內嵌框架都不再監聽;`--webrtc-ip-handling-policy` 等啟動參數不能避免。本套件不預設移除。
+
+> **版本**:`dependencies` 只有 `playwright-core` 精確 `1.66.1`;本套件內附該版之預設清單(`src/pwDefaults.mjs`),**實裝版本與內附表不同即拒絕啟動**(`E_PW_VERSION`;例如依賴樹以 overrides 換了版本)。升版只改本套件:改精確版本 → 本套件測試 `api-pwDrift` 轉紅並印出新清單 → 更新內附表 → 全套綠(含 `api-realChromeGuard` 實際通過)→ 發布。
 
 ## Installation
 
@@ -63,13 +65,21 @@ A tool to launch Chromium-family browsers through Playwright with unified launch
 npm i w-playwright
 ```
 
-1. **安裝即帶入 playwright-core 1.65.2**(經本套件之 `dependencies`,精確版本)。使用端不需、也不應另裝 `playwright` 或 `playwright-core`。
+1. **安裝即帶入 playwright-core 1.66.1**(經本套件之 `dependencies`,精確版本)。使用端不需、也不應另裝 `playwright` 或 `playwright-core`。
 2. **受管瀏覽器之取得**(無頭預設用之 headless shell;有頭或 `channel: 'chromium'` 用之完整 Chromium):由本套件所依之 playwright-core 下載,請用 `await wpw.ensureChromium()`(headless shell)或 `await wpw.ensureChromium({ kind: 'chromium' })`(完整 Chromium);或啟動時給 `autoInstall: true`(缺檔時安裝一次再啟動)。**自動安裝預設關**:未安裝而啟動即 `E_BROWSER_MISSING`。**不要用 `npx playwright install`**(依賴樹中他版被提升時會下載到不同版本之瀏覽器)。
-   - 下載由 Playwright 自其 CDN(`cdn.playwright.dev`)取得;其完整性檢查為檔案大小(Content-Length)、解壓與標記檔,**無雜湊校驗**(1.65.2 `lib/coreBundle.js` 讀碼),與自有套件之〈外部執行檔〉規格不同(該規格對 Playwright 自管之瀏覽器加註例外)。
+   - 下載由 Playwright 自其 CDN(`cdn.playwright.dev`)取得;其完整性檢查為檔案大小(Content-Length)、解壓與標記檔,**無雜湊校驗**(1.66.1 `lib/coreBundle.js` 讀碼),與自有套件之〈外部執行檔〉規格不同(該規格對 Playwright 自管之瀏覽器加註例外)。
    - 安裝子行程以 `process.execPath` 執行本套件所依之 `playwright-core/cli.js install --no-remove …`,隱藏視窗;`--no-remove` 使本機其他 Playwright 版本之瀏覽器不被移除。
-   - **安裝有整體上限**(`INSTALL_BUDGET_MS`,15 分鐘):`autoInstall` 與 `ensureChromium` 預設皆受此限,逾時即結束安裝子行程樹並 reject `E_INSTALL`(見〈安裝預算與建議之 before 時限〉)。
-   - Linux 缺系統相依時:`ensureChromium({ installDeps: true })` 或啟動時 `installDeps: true`(執行 `install-deps chromium`,可能需 sudo;預設關)。
-3. **離線**:於可連網之機器以同版 w-playwright 執行 `ensureChromium()`(需要完整 Chromium 時另執行 `ensureChromium({ kind: 'chromium' })`),把 Playwright 之瀏覽器資料夾(Windows 預設 `%LOCALAPPDATA%\ms-playwright` 內之 `chromium_headless_shell-1255`、`chromium-1255` 等)複製至目標機,並以環境變數 `PLAYWRIGHT_BROWSERS_PATH` 指向該資料夾。**此變數須在載入本套件前設定**(Playwright 於模組載入時決定瀏覽器目錄;執行期改動不生效,本套件之安裝子行程亦沿用載入時之目錄)。
+   - **標記檔在而執行檔不在者**(執行檔被刪、離線複製漏檔):Playwright 只看瀏覽器資料夾內之標記檔 `INSTALLATION_COMPLETE`,有即略過下載。本套件於安裝結束後核對該種類之執行檔,不在者刪除該標記檔(只刪此一檔),於剩餘時限內再執行一次安裝(重新下載);仍不在者 reject `E_INSTALL`,不再啟動。多個行程同時遇到此情形時,由 Playwright 之安裝目錄鎖協調而只下載一次,先裝好者不會被刪除重裝。標記檔刪不掉者(如無寫入權限)之原錯誤交 `funLog('install-error')`。`ensureChromium` 與 `autoInstall` 相同。
+   - 受管瀏覽器之安裝不共用:同時需要者各起一個安裝子行程,由 Playwright 之安裝目錄鎖協調,後到者等先到者裝完即不再下載;先到者失敗而釋鎖後,後到者接著嘗試。
+   - **安裝有整體上限**(`INSTALL_BUDGET_MS`,15 分鐘):`autoInstall` 與 `ensureChromium` 預設皆受此限,自呼叫時起算(含 `onTrace` 回調所花時間),逾時即結束安裝子行程樹並 reject `E_INSTALL`(見〈安裝預算與建議之 before 時限〉)。
+   - **Linux 缺系統相依時**:啟動時給 `installDeps: true`,本套件執行一次 `install-deps chromium` 後再啟動一次;亦可先執行 `ensureChromium({ installDeps: true })`。兩者皆預設關,未給而缺相依時得 `E_LAUNCH`。
+     - 權限:以 `apt-get` 安裝,須為 root 或可免密碼使用 sudo(安裝子行程無終端機,無從輸入密碼);不符者 reject `E_INSTALL`,訊息載明 `root or passwordless sudo is required`(由子行程輸出判定;此子行程固定 `LC_ALL=C`,故判定與 `install-output` 之文字不隨主機語系而異)。其他原因(網路、`apt-get` 或 `dpkg` 之鎖、sudo 之設定等)與認不出者,訊息為 `see funLog 'install-output' for the cause`,請給 `funLog` 取得子行程輸出。
+     - 判定:只用於受管之瀏覽器,且瀏覽器因動態載入器找不到動態函式庫而離開者(標準錯誤為 glibc 動態載入器之原文 `error while loading shared libraries: … No such file or directory`,離開碼 127);無 X server、沙箱、函式庫檔案毀損等其他失敗,以及命令列與瀏覽器自己之輸出含同字樣者,不會觸發安裝。musl 之系統(如 Alpine Linux)動態載入器之訊息不同,不認得;Playwright 本就不提供 musl 版之 Chromium。Playwright 自身之相依檢查於 1.66.0 起對 Chromium 系已移除(1.62.0〔含〕以前之 Linux arm64 有效〔已抽 1.60.0、1.61.1、1.62.0〕;各該版之 x64 與 1.63.0～1.65.2 雖有而檢查之資料夾名與實際不同,不作用),故不依賴之。
+     - 同一執行緒內並行:同時或先後需要安裝相依者共用一次進行中之安裝(`ensureChromium({ installDeps: true })` 亦同),完成後各自再啟動一次;失敗者各得同一結果,其後之新呼叫可再試(因逾時而失敗者須先依下列〈逾時〉處理)。整體上限各自計算:先逾時者只有自己失敗,最後一個等候者逾時才結束安裝。
+     - 跨執行緒(`worker_threads`)、跨行程並行:本套件不協調,同時或先後需要安裝時互相干擾:後到者之 `apt-get update` 可使先到者之安裝失敗,可能全部失敗;多個執行緒或行程並行前,先執行一次 `ensureChromium({ installDeps: true })` 並等其完成。
+     - 逾時:reject `E_INSTALL`,訊息為 `system dependencies installation timed out`。一般使用者經 sudo 安裝者,`apt-get` 以 root 執行而本套件無權限結束它,逾時後可能仍在背景完成(呼叫端不等候,行程可正常結束);背景之 `apt-get` 未結束前再次安裝會互相干擾,兩者皆可能失敗,請等其結束再試。root 安裝者會被結束,若當時 `dpkg` 正在安裝套件,須先執行 `dpkg --configure -a` 才能再安裝。本套件不代為執行修復指令。
+     - 已驗:Debian 12(x64)容器,Playwright 1.66.1 之 headless shell(含持久設定檔)與完整 Chromium(無頭)。未驗:arm64、其他發行版、有頭之實際開窗。
+3. **離線**:於可連網之機器以同版 w-playwright 執行 `ensureChromium()`(需要完整 Chromium 時另執行 `ensureChromium({ kind: 'chromium' })`),把 Playwright 之瀏覽器資料夾(Windows 預設 `%LOCALAPPDATA%\ms-playwright` 內之 `chromium_headless_shell-1260`、`chromium-1260` 等)完整複製至目標機(有標記檔而漏了執行檔者,`ensureChromium` 與 `autoInstall` 會改為重新下載,離線時即 `E_INSTALL`,且 Playwright 於下載失敗後會移除該瀏覽器資料夾,須重新複製),並以環境變數 `PLAYWRIGHT_BROWSERS_PATH` 指向該資料夾。**此變數須在載入本套件前設定**(Playwright 於模組載入時決定瀏覽器目錄;執行期改動不生效,本套件之安裝子行程亦沿用載入時之目錄)。
 4. **用真 Chrome(`channel: 'chrome'`)或 Edge(`channel: 'msedge'`)者,須自行安裝 Google Chrome／Microsoft Edge**;`wpw.findSystemChrome()`(或 `{ channel: 'msedge' }`)只以檔案存在判定其位置,不啟動、不代表可啟動。
 5. **守門參數**:本套件一律加入 `--disable-features=<Playwright 預設>,AutofillAiWalletPrivatePasses,<呼叫端自給>`,原因見〈Core〉。
 6. **不支援之環境變數**(會使守門失效,一律拒絕 `E_ENV`):`PWDEBUG` 為 inspector 模式之值(Playwright 會另起未合併參數之 Inspector 瀏覽器並強制有頭;`console`、`0`、`false` 不受限;亦讀 `npm_config_pwdebug`、`npm_package_config_pwdebug`,且 Playwright 於載入時快取,載入時有值、事後刪除仍拒絕)、`SELENIUM_REMOTE_URL`(改走不經 `ignoreDefaultArgs` 之 Selenium 路徑)。
@@ -93,7 +103,7 @@ if (wpw.findSystemChrome()) {
 //語系: 預設補主機系統語系之--lang(見〈Core〉啟動語系); 指定語系或關閉
 let b1 = await wpw.launchChromium({ lang: 'en-US' }) //固定為en-US(不論主機語系)
 await b1.close()
-let b2 = await wpw.launchChromium({ lang: false }) //不補--lang(Chromium 159之預設en-US)
+let b2 = await wpw.launchChromium({ lang: false }) //不補--lang(Chromium 159起之預設en-US)
 await b2.close()
 
 //持久設定檔('' 表Playwright之暫存設定檔; 非空時須為絕對路徑)
@@ -136,7 +146,7 @@ test()
 | `launchChromium(opt)` | `Promise<Browser>` | reject 帶 `code` 之 Error |
 | `launchChromiumPersistent(userDataDir, opt)` | `Promise<BrowserContext>` | 同上;`userDataDir` 非字串即 `E_ARG`(先於任何副作用) |
 | `getChromiumLaunchOptions(opt)` | 合併後之新物件(供檢視與診斷;環境、版本與登入守門只在兩個啟動入口,請勿自行以之呼叫 playwright-core) | 永不拋錯 |
-| `ensureChromium(opt)` | `Promise<{ kind }>`(整體預設受 `INSTALL_BUDGET_MS` 限制;`opt.timeout` 可改,明確給 `0` 才不限) | reject `E_INSTALL` |
+| `ensureChromium(opt)` | `Promise<{ kind }>`(整體預設受 `INSTALL_BUDGET_MS` 限制;`opt.timeout` 可改,明確給 `0` 才不限,值之規則同下列 `installTimeout`) | reject `E_INSTALL` |
 | `findSystemChrome(opt)` | 絕對路徑或 `''` | 永不拋錯 |
 | `getPlaywrightInfo()` | 深凍結之診斷資訊 `{ coreVersion, tableVersion, tableMatch, guardFeatures, defaultDisableFeatures, defaultEnableFeatures, systemLang, systemChrome: { path, version } }`(`systemLang` 為呼叫端未給 `--lang` 時預設補入之主機系統語系,取不到為 `''`) | 永不拋錯 |
 | `setBrowserTypeForTest(fake)` | 還原函數(**替換**,非疊放) | `fake` 不符即同步 throw `E_ARG` |
@@ -144,9 +154,9 @@ test()
 | `INSTALL_BUDGET_MS` | 常數(毫秒,15 分鐘):單次安裝之整體上限 | — |
 | `LAUNCH_HOOK_TIMEOUT_MS` | 常數(毫秒,約 19.2 分鐘):使用端測試之 `before`(內含可能遇首次安裝之啟動)建議時限 | — |
 
-啟動入口之順序(兩者一致):快照 opt(每鍵只讀一次)→ 環境檢查(`E_ENV`)→ 版本檢查(`E_PW_VERSION`)→ 登入守門(`E_LOGON_GUARD`,見下)→ 合併 → 呼叫 Playwright(或測試替身)→ 受管瀏覽器缺檔時依 `autoInstall` 安裝一次再啟動一次(安裝有整體上限)→ 對最終回傳之瀏覽器依序套 `onBrowserCreated` 之鉤子(見〈啟動後鉤子〉)。
+啟動入口之順序(兩者一致):快照 opt(每鍵只讀一次)→ 環境檢查(`E_ENV`)→ 版本檢查(`E_PW_VERSION`)→ 登入守門(`E_LOGON_GUARD`,見下)→ 合併 → 呼叫 Playwright(或測試替身)→ 受管瀏覽器缺檔時依 `autoInstall` 安裝一次(裝完而執行檔不在者,刪除標記檔後再裝一次)再啟動一次、Linux 缺系統相依時依 `installDeps` 安裝一次再啟動一次(兩者共用整體上限)→ 對最終回傳之瀏覽器依序套 `onBrowserCreated` 之鉤子(見〈啟動後鉤子〉)。
 
-`opt`(兩個啟動入口):Playwright `chromium.launch`(或 `launchPersistentContext`)之選項,加上自用鍵 `autoInstall`(布林,預設 false)、`installDeps`(布林,預設 false)、`installTimeout`(`autoInstall` 之整體安裝上限毫秒,0～2147483647,數字字串轉值後使用,預設 `INSTALL_BUDGET_MS`;明確給 `0` 才不限;受管瀏覽器與 Linux 系統相依兩次安裝共用)、`lang`(語系字串或 `false`,預設未給＝主機系統語系;見〈Core〉啟動語系)、`debug`(布林,預設 false)、`funLog`、`onTrace`。`args`、`ignoreDefaultArgs`、`headless`(預設 true)、`channel`(`chromium`、`chrome-for-testing`、`chrome`、`chrome-beta`、`chrome-dev`、`chrome-canary`、`msedge`、`msedge-beta`、`msedge-dev`、`msedge-canary`)、`executablePath` 由本套件檢測;非預期之值視為未給、改用預設,`debug: true` 時以固定詞彙提示(不含傳入之值;同函數同鍵同原因每行程一次;有 `funLog` 交 `funLog('warn', 訊息)`,否則 `console.warn`)。其餘鍵原樣轉傳,由 Playwright 檢查(其拒絕經 `E_LAUNCH`)。
+`opt`(兩個啟動入口):Playwright `chromium.launch`(或 `launchPersistentContext`)之選項,加上自用鍵 `autoInstall`(布林,預設 false)、`installDeps`(布林,預設 false;只於 Linux 作用,見〈Installation〉)、`installTimeout`(`autoInstall` 之整體安裝上限毫秒,0～2147483647,數字字串轉值後使用,預設 `INSTALL_BUDGET_MS`;明確給 `0` 才不限,負之字串〔含 `'-0'`〕與過小而轉值後為 0 之字串〔如 `'1e-999'`〕皆無效而用預設;受管瀏覽器與 Linux 系統相依之各次安裝共用)、`lang`(語系字串或 `false`,預設未給＝主機系統語系;見〈Core〉啟動語系)、`debug`(布林,預設 false)、`funLog`、`onTrace`。`args`、`ignoreDefaultArgs`、`headless`(預設 true)、`channel`(`chromium`、`chrome-for-testing`、`chrome`、`chrome-beta`、`chrome-dev`、`chrome-canary`、`msedge`、`msedge-beta`、`msedge-dev`、`msedge-canary`)、`executablePath` 由本套件檢測;非預期之值視為未給、改用預設,`debug: true` 時以固定詞彙提示(不含傳入之值;同函數同鍵同原因每行程一次;有 `funLog` 交 `funLog('warn', 訊息)`,否則 `console.warn`)。其餘鍵原樣轉傳,由 Playwright 檢查(其拒絕經 `E_LAUNCH`)。
 
 | code | 時機 |
 |---|---|
@@ -156,12 +166,22 @@ test()
 | `E_LOGON_GUARD` | 登入守門開啟且錯誤密碼次數 ≥1、帳號已鎖或讀不到 |
 | `E_BROWSER_MISSING` | 受管瀏覽器缺檔且未 `autoInstall`(訊息附 `ensureChromium` 用法) |
 | `E_LAUNCH_TIMEOUT`／`E_LAUNCH` | Playwright 啟動逾時／其他失敗(含自動安裝後仍缺檔、系統通道缺檔) |
-| `E_INSTALL` | 安裝子行程失敗(含離開碼)、無法啟動或逾時(`browser installation timed out`:逾整體上限,子行程樹已結束) |
+| `E_INSTALL` | 安裝失敗、無法啟動、逾時,或裝完而執行檔不在(訊息見下表) |
 | `E_LAUNCH_HOOK` | `onBrowserCreated` 之鉤子拋錯或 reject(瀏覽器已先關閉;訊息固定為 `browser launch hook failed`,不附原錯誤) |
 
-對外錯誤只含固定詞彙(與版本號),不附 Playwright 之原錯誤(其 `<launching>` 紀錄含完整命令列與設定檔路徑);原錯誤只交呼叫端自給之 `opt.funLog('launch-error', { fn, code }, 原錯誤)`。`funLog` 之其他標籤:`'warn'`(提示)、`'hook-error'`(`{ fn, index, code }` 與鉤子之原錯誤)、`'install-output'`(安裝子行程之輸出)、`'install-error'`。`funLog`、`onTrace` 皆同步呼叫,拋錯與 rejection 一律忽略。
+`E_INSTALL` 之訊息(固定詞彙,不含安裝子行程之輸出;要看輸出請給 `funLog`,標籤 `'install-output'`):
 
-`onTrace` 事件(凍結物件 `{ type, ... }`,不含輸入值):`launch-options`(`fn`、`nArgs`、`nDisable`、`nEnable`、`tableMatch`、`kind`)、`env-reject`(`env`)、`version-reject`(`coreVersion`、`tableVersion`)、`logon-reject`(`kind`)、`install-start`／`install-done`(`kind`)、`install-fail`(`kind`、`exitCode`;逾時為 `-1`)、`browser-hook`(`fn`、`index`;每個鉤子完成後)、`browser-hook-failed`(`fn`、`index`、`code`)。
+| 情形 | 受管瀏覽器 | Linux 系統相依 |
+|---|---|---|
+| 無法啟動(含安裝程式檔不存在) | `browser installation failed to start` | `system dependencies installation failed to start` |
+| 以非 0 之離開碼結束 | `browser installation failed with exit code <n>`;輸出確為下載失敗者,其後加 `: download failed (network or download source)` | `system dependencies installation failed with exit code <n>`,其後於輸出確為權限問題時為 `: root or passwordless sudo is required`,其餘為 `: see funLog 'install-output' for the cause` |
+| 由訊號結束 | `browser installation was terminated by signal <訊號名>` | `system dependencies installation was terminated by signal <訊號名>` |
+| 逾整體上限(子行程樹已結束;同一執行緒共用之安裝與經 sudo 安裝者之例外見〈Installation〉) | `browser installation timed out` | `system dependencies installation timed out` |
+| 裝完而執行檔不在(再裝後仍不在) | `browser installation finished but the browser executable is missing (the INSTALLATION_COMPLETE marker exists)` | — |
+
+對外錯誤只含固定詞彙(與版本號),不附 Playwright 之原錯誤(其 `<launching>` 紀錄含完整命令列與設定檔路徑);原錯誤只交呼叫端自給之 `opt.funLog('launch-error', { fn, code }, 原錯誤)`。`funLog` 之其他標籤:`'warn'`(提示)、`'hook-error'`(`{ fn, index, code }` 與鉤子之原錯誤)、`'install-output'`(安裝子行程之輸出)、`'install-error'`(`{ kind, exitCode }` 與原錯誤;無法啟動安裝者 `exitCode` 為 `-1`,標記檔刪不掉者為 `0`)。`funLog`、`onTrace` 皆同步呼叫,拋錯與 rejection 一律忽略。
+
+`onTrace` 事件(凍結物件 `{ type, ... }`,不含輸入值):`launch-options`(`fn`、`nArgs`、`nDisable`、`nEnable`、`tableMatch`、`kind`)、`env-reject`(`env`)、`version-reject`(`coreVersion`、`tableVersion`)、`logon-reject`(`kind`)、`install-start`／`install-done`(`kind`)、`install-join`(`kind`;加入同一執行緒內進行中之系統相依安裝,不另起安裝,取代 `install-start`)、`install-fail`(`kind`、`exitCode`;逾時、無法啟動、由訊號結束者為 `-1`;受管瀏覽器裝完而執行檔不在者為 `0`,其後再裝者另有一次 `install-start`,執行檔於其間已由他行程裝好者則無後續事件而成功)、`browser-hook`(`fn`、`index`;每個鉤子完成後)、`browser-hook-failed`(`fn`、`index`、`code`)。
 
 `setBrowserTypeForTest(fake)`:同一行程內以替身取代本套件所呼叫之 BrowserType(使用端之 src 與測試皆經主檔,同時生效),回還原函數;不對外提供原始 BrowserType。替身收到**合併後**之選項:`fake.launch(mergedOpt, next)`、`fake.launchPersistentContext(userDataDir, mergedOpt, next)`(以原 `fake` 為 `this`;方法只讀一次);`next()` 以同一份合併後選項(深複本,替身改寫其收到之物件不影響)呼叫真 Playwright(包裝真啟動以掛頁面鉤子者用之),`next(o)` 對 `o` 重走完整流程(環境、版本、登入守門、合併)後呼叫真 Playwright;`next` 內之本套件錯誤(如 `E_ENV`)原樣往外。替身之拋錯依真啟動之規則轉為固定詞彙錯誤,但替身層**不自動安裝**(缺檔一律 `E_BROWSER_MISSING`)。多次設定時最後設定且未還原者生效,還原不必依序。依賴樹有兩份本套件時只作用於呼叫者那一份,使用端之接線測試須斷言替身確被呼叫。
 
@@ -197,10 +217,10 @@ restore() //只移除自己這一份; 重複呼叫無作用
 
 | 常數(`wpw.*`) | 值 | 意義 |
 |---|---|---|
-| `INSTALL_BUDGET_MS` | 15 分鐘(900000) | 單次安裝之整體上限:`autoInstall` 預設用之(`opt.installTimeout` 可改)、`ensureChromium` 預設用之(`opt.timeout` 可改);受管瀏覽器與 Linux 系統相依兩個安裝子行程**共用**此上限。逾時即結束安裝子行程樹(Windows 以 `taskkill /T /F`)並 reject `E_INSTALL`(`browser installation timed out`) |
+| `INSTALL_BUDGET_MS` | 15 分鐘(900000) | 單次安裝之整體上限:`autoInstall` 預設用之(`opt.installTimeout` 可改)、`ensureChromium` 預設用之(`opt.timeout` 可改);受管瀏覽器(含再裝)與 Linux 系統相依之各安裝子行程**共用**此上限。逾時即結束安裝子行程樹(Windows 以 `taskkill /T /F`)並 reject `E_INSTALL`(受管瀏覽器為 `browser installation timed out`,Linux 系統相依為 `system dependencies installation timed out`) |
 | `LAUNCH_HOOK_TIMEOUT_MS` | 約 19.2 分鐘(1150000) | 使用端測試之 `before`(內含啟動,可能遇首次安裝)建議掛之時限(如 mocha 之 `this.timeout(wpw.LAUNCH_HOOK_TIMEOUT_MS)`),不沿用測試框架之全域逾時(如 180 秒)。＝ 預算 ＋ 結束子行程樹之等待上限 10 秒 ＋ 安裝後之啟動逾時(Playwright 預設 3 分鐘)＋ 餘裕 1 分鐘;呼叫端另給 `installTimeout` 或 `timeout` 者,以其差額調整 |
 
-- **取值推導**(不下載、不實測下載時間):本機實測(Windows)Playwright 1.65.1 之 headless shell 安裝後約 288 MiB(約 302 MB)、完整 Chromium 約 452 MiB(約 474 MB)(下載之 zip 不大於此,以此為上界);以 0.6 MB/s(約 5 Mbps,偏慢之辦公室或 VPN 線路)下載最大者約 790 秒(13.2 分鐘),其餘約 1.8 分鐘供解壓、校驗與 Linux 系統相依,取 15 分鐘。
+- **取值推導**(依下載檔之大小估算):Playwright 1.66.1(revision 1260,Windows)之下載檔,headless shell 為 138.9 MiB(約 146 MB)、完整 Chromium 為 316.7 MiB(約 332 MB);以 0.6 MB/s(約 5 Mbps,偏慢之辦公室或 VPN 線路)下載最大者約 553 秒(9.2 分鐘),其餘約 5.8 分鐘供解壓、校驗與 Linux 系統相依,取 15 分鐘。安裝後之佔用為 headless shell 約 323.5 MiB、完整 Chromium 約 687.1 MiB(前一版 1.65.2 為 296.1、451.9 MiB);`--no-remove` 使舊版瀏覽器不會自動移除,磁碟空間須自行留意。
 - **多行程並行(同時首次啟動)**:本套件**沒有**自己之跨行程鎖,只有 Playwright 之安裝目錄鎖(瀏覽器目錄下之 `__dirlock`)。後到者之等候發生於**安裝子行程之內**,而預算之計時涵蓋整個子行程,故後到者「等先到者安裝」之時間**已計入**同一個預算,最壞仍為 1 倍(不另乘 2)。Playwright 之鎖之等候退避總和約 7.8 分鐘(讀碼:20 次、factor 1.27579 → 469.5 秒;**實測**:持有中之鎖使後到者於 470.0 秒後以離開碼 1 結束,即 `E_INSTALL`);鎖之殘留判定為 10 秒(讀碼;實測只驗已過期 1 小時之鎖被立即接手)。**因此並行時後到者之有效上限為「約 7.8 分鐘與 15 分鐘預算之較小者」**:先到者於 7.8 分鐘後仍在下載(慢線)時,後到者以 `E_INSTALL` 失敗(不自動重試,使用端可重跑)。
 - `LAUNCH_HOOK_TIMEOUT_MS` 與 `INSTALL_BUDGET_MS` 之值不可由使用端改寫來調整實際上限(改寫 `wpw` 上之屬性不影響本套件內部採用之值);要調整請給 `installTimeout`／`timeout`。
 
@@ -208,27 +228,27 @@ restore() //只移除自己這一份; 重複呼叫無作用
 
 環境變數 `W_PLAYWRIGHT_LOGON_GUARD` 開啟時(未設、空字串、`0`、`false` 之**精確值**為關,其餘一律為開,含 `' 0 '` 等帶空白者),每次啟動**非 headless shell** 之瀏覽器(真 Chrome、Edge、完整 Chromium、自訂執行檔;`executablePath` 只有等於 Playwright 受管之 headless shell 路徑者才算 headless shell)前,讀目前使用者之錯誤密碼次數(`BadPasswordAttempts`;WinNT ADSI 經 `cscript //nologo src/readBadPassword.wsf`,唯讀、子行程隱藏視窗、不用 PowerShell),**≥1、帳號已鎖或讀不到即拒絕 `E_LOGON_GUARD`**。用途:連動與測試環境中,於啟動「之前」擋下守門因未知原因失效之情形(事後監看只能事後發現,10 次可在數秒內發生)。
 
-- 每次實際呼叫 Playwright 前皆重讀(含自動安裝後之重試、替身之每次 `next()`);同一行程內此類啟動依序進行(讀取至瀏覽器啟動完成為一段),後一個啟動會讀到前一個造成之增量。**跨行程之並行啟動不協調**(可能同時讀到 0 而各自啟動),須由執行環境排程。
-- 代價:開啟期間若使用者剛打錯密碼,10 分鐘內(計數歸零前)真 Chrome 之啟動皆被拒;每次啟動多約 0.1～0.2 秒,且同行程之真瀏覽器啟動不並行。
+- 每次實際呼叫 Playwright 前皆重讀(含自動安裝後之重試、替身之每次 `next()`);同一執行緒內此類啟動依序進行(讀取至瀏覽器啟動完成為一段),後一個啟動會讀到前一個造成之增量。**跨執行緒(`worker_threads`)與跨行程之並行啟動不協調**(可能同時讀到 0 而各自啟動),須由執行環境排程。
+- 代價:開啟期間若使用者剛打錯密碼,10 分鐘內(計數歸零前)真 Chrome 之啟動皆被拒;每次啟動多約 0.1～0.2 秒,且同一執行緒之真瀏覽器啟動不並行。
 - 只讀本機帳號(`WinNT://./<使用者>`),且須 `USERDOMAIN` 等於 `COMPUTERNAME`(不分大小寫);網域帳號或無法判定者讀不到即拒絕(避免讀到同名之本機帳號)。
 - 非 Windows:無此計數,開啟時一律讀不到而拒絕(只應在 Windows 開啟)。
 
 ## 驗證狀態
 
-守門之生效以「經本套件參數啟動一次 → `chrome://version` 之『指令列變化版本』(生效之覆寫)之 disable 集合 ⊇ 內附表預設 ∪ 守門 → 錯誤密碼次數前後增量 0」驗證。已驗之組合(2026-11-21,Playwright 1.65.1,Windows 11,無頭;**未列者不視為已證**。現依賴之 1.65.2,其啟動開關與瀏覽器 revision 和 1.65.1 相同):
+守門之生效以「經本套件參數啟動一次 → `chrome://version` 之『指令列變化版本』(生效之覆寫)之 disable 集合 ⊇ 內附表預設 ∪ 守門 → 錯誤密碼次數前後增量 0」驗證。已驗之組合(2026-12-25,Playwright 1.66.1,Windows 11,無頭;**未列者不視為已證**):
 
 | 瀏覽器 | 通道 | 版本 | 結果 |
 |---|---|---|---|
-| Google Chrome | `chrome` | 157.0.8103.79 | 生效之 disable ⊇ 預設∪守門、命令列恰一串;增量 0 |
-| Microsoft Edge | `msedge` | 157.0.4341.60 | 生效之 disable 17 項,與預設∪守門完全相同、命令列恰一串;增量 0 |
-| Chromium(Playwright 1.65.1 之 revision 1255) | `chromium` | 159.0.8154.6 | 同上(17 項完全相同);增量 0 |
-| Chrome Headless Shell(revision 1255) | 預設(無頭、未給通道) | 159.0.8154.6 | 本即不觸發;命令列由 `api-pwDrift` 驗證 |
+| Google Chrome | `chrome` | 159.0.8154.113 | 生效之 disable 18 項,與預設∪守門完全相同、命令列恰一串;增量 0 |
+| Microsoft Edge | `msedge` | 159.0.4402.78 | 同上(18 項完全相同);增量 0 |
+| Chromium(Playwright 1.66.1 之 revision 1260) | `chromium` | 161.0.8219.4 | 同上(18 項完全相同);增量 0 |
+| Chrome Headless Shell(revision 1260) | 預設(無頭、未給通道) | 161.0.8219.4 | 本即不觸發;命令列由 `api-pwDrift` 驗證 |
 
 未驗:有頭、`chrome-beta`／`dev`／`canary`、`msedge-beta`／`dev`／`canary`、`chrome-for-testing` 通道名(與 `chromium` 同執行檔)、持久設定檔之 `chrome://flags`(可能把實驗旗標併入同一串)、企業原則、其他作業系統。已驗版本不寫入程式(各機之瀏覽器版本不同、隨自動更新而變):Chrome／Edge 自動更新後,先跑本套件之 `api-realChromeGuard`(實際通過才算,略過不算;其輸出記錄所驗之版本)再跑會連續啟動該瀏覽器之測試。
 
 ## Testing
 
-`npm test` 含:單元測試(不啟動瀏覽器)、`api-pwDrift`(以 headless shell 實際啟動,比對 Playwright 預設清單與合併後之命令列;Playwright 升版時轉紅)、`api-lang`(以 headless shell 實際啟動,驗證啟動語系預設:`navigator.language`、`sans-serif` 之實際字型〔CDP `CSS.getPlatformFontsForNode`〕與行高;預設對關閉須有差異,故主機語系為 en-US 者該案略過)、`api-autoInstall`(以空的 `PLAYWRIGHT_BROWSERS_PATH` 實際下載 headless shell)、`api-realChromeGuard`(Windows 有 Chrome 且錯誤次數為 0 時,經本套件參數**實際啟動真 Chrome 一次**並驗證增量 0;否則 skip 並寫明原因)。測試之子行程一律清除 `PWDEBUG`、`SELENIUM_REMOTE_URL` 等環境變數。
+`npm test` 含:單元測試(不啟動瀏覽器)、`api-pwDrift`(以 headless shell 實際啟動,比對 Playwright 預設清單與合併後之命令列;Playwright 升版時轉紅)、`api-lang`(以 headless shell 實際啟動,驗證啟動語系預設:`navigator.language`、`sans-serif` 之實際字型〔CDP `CSS.getPlatformFontsForNode`〕與行高;預設對關閉須有差異,故主機語系為 en-US 者該案略過)、`api-autoInstall`(以空的 `PLAYWRIGHT_BROWSERS_PATH` 實際下載 headless shell)、`api-realChromeGuard`(Windows 有 Chrome 且錯誤次數為 0 時,經本套件參數**實際啟動真 Chrome 一次**並驗證增量 0;否則 skip 並寫明原因)。測試之子行程一律清除 `PWDEBUG`、`SELENIUM_REMOTE_URL` 等環境變數。啟動時安裝 Linux 系統相依之實證不在全套內,於不含系統相依之容器內以 `node test/tools/linuxDepsProbe.mjs <shell|full|headed|persistent> <true|false> [延後毫秒,...]` 執行(第三參數給多個值者於同一執行緒內錯開啟動;會以 `apt-get` 改動該系統)。
 
 啟動真 Chrome 之使用端測試可深層引用 `w-playwright/test/tools/readBadPassword.mjs`(與執行期登入守門同一讀法)作前後比對:
 

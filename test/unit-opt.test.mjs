@@ -110,7 +110,7 @@ describe('unit-opt', function() {
         }
     })
 
-    it('S3: channel只收1.65.1之Chromium通道全集, 其餘視為未給', function() {
+    it('S3: channel只收1.66.1之Chromium通道全集, 其餘視為未給', function() {
         for (let c of pwDefaults.channels) {
             assert.strict.deepStrictEqual(g({ channel: c }).channel, c)
         }
@@ -153,11 +153,15 @@ describe('unit-opt', function() {
     })
 
     it('N2 timer: 有效數字(含數字字串轉值, K4), 0~2147483647; 其餘無效(V24第1項)', function() {
-        let ok = [[0, 0], [1000, 1000], [' 1000 ', 1000], ['1e3', 1000], ['2147483647', 2147483647], [0.5, 0.5], ['.5', 0.5]]
+        let ok = [[0, 0], [1000, 1000], [' 1000 ', 1000], ['1e3', 1000], ['2147483647', 2147483647], [0.5, 0.5], ['.5', 0.5],
+            //明給0(各種寫法)
+            ['0', 0], ['+0', 0], ['.0', 0], ['0.00', 0], ['0e5', 0], ['0e-999', 0], ['1e-5', 0.00001]]
         for (let [v, e] of ok) {
             assert.strict.deepStrictEqual(parseTimer(v), { ok: true, v: e }, String(v))
         }
-        let bad = ['-', 'NP', '', '0x10', null, undefined, true, 'true', NaN, Infinity, 'Infinity', 10n, 2147483648, -1, new Number(5), {}, [], '1,000', '１２３'] // eslint-disable-line no-new-wrappers
+        let bad = ['-', 'NP', '', '0x10', null, undefined, true, 'true', NaN, Infinity, 'Infinity', 10n, 2147483648, -1, new Number(5), {}, [], '1,000', '１２３', // eslint-disable-line no-new-wrappers
+            //負之數字字串(含轉值後為-0者)、非零而轉值後為0者: 0表不限, 只有明給0才算
+            '-1', '-.5', '-0', ' -0.0 ', '-1e-999', '1e-999', '+1e-999', '0.1e-400', '.01E-999']
         for (let v of bad) {
             assert.strict.deepStrictEqual(parseTimer(v).ok, false, String(v))
         }
@@ -182,7 +186,7 @@ describe('unit-opt', function() {
                 setImmediate(() => cp.emit('close', 0))
                 return cp
             }
-            let r = await ensureChromiumCore({ kind: v, debug: true, funLog: (l, s) => logs.push(s) }, { spawn: sp, platform: 'win32' })
+            let r = await ensureChromiumCore({ kind: v, debug: true, funLog: (l, s) => logs.push(s) }, { spawn: sp, platform: 'win32', getManaged: () => ({ fp: '' }) })
             assert.strict.deepStrictEqual(r, { kind: 'headless-shell' }, String(v))
             assert.strict.deepStrictEqual(calls[0].slice(1), ['install', '--no-remove', '--only-shell', 'chromium'])
             assert.strict.deepStrictEqual(logs, ['[w-playwright ensureChromium] invalid opt.kind: must be one of \'headless-shell\', \'chromium\', using default \'headless-shell\''])

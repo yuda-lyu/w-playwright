@@ -87,16 +87,36 @@ let registryDirectoryAtLoad = getPwRegistryDirectory()
 
 
 /**
- * Playwright受管之headless shell執行檔路徑(無頭且未給通道時Playwright所用者; 不判存在), 取不到時回''
+ * Playwright受管瀏覽器之位置(不判存在)
+ *
+ * @param {String} kind 輸入種類('headless-shell'為無頭且未給通道時所用, 其餘為完整Chromium)
+ * @returns {Object} 回傳{ fp, root, name }: fp為執行檔之絕對路徑(啟動時Playwright所找者), root為瀏覽器目錄, name為該種類與修訂號之瀏覽器資料夾名(如'chromium_headless_shell-1260'); 取不到之項為''
+ */
+function getManaged(kind) {
+    let r = { fp: '', root: registryDirectoryAtLoad, name: '' }
+    try {
+        let e = core.registry.registry.findExecutable(kind === 'headless-shell' ? 'chromium-headless-shell' : 'chromium')
+        r.fp = String(e.executablePath() || '')
+        r.name = `${e.name.replace(/-/g, '_')}-${e.revision}`
+    }
+    catch (err) {}
+    return r
+}
+
+
+/**
+ * Playwright受管瀏覽器之執行檔路徑(不判存在), 取不到時回''; kind同getManaged
+ */
+function getManagedPath(kind) {
+    return getManaged(kind).fp
+}
+
+
+/**
+ * Playwright受管之headless shell執行檔路徑(不判存在), 取不到時回''
  */
 function getManagedShellPath() {
-    try {
-        let e = core.registry.registry.findExecutable('chromium-headless-shell')
-        return e ? String(e.executablePath() || '') : ''
-    }
-    catch (err) {
-        return ''
-    }
+    return getManagedPath('headless-shell')
 }
 
 
@@ -119,6 +139,8 @@ export {
     getPwDebugMode,
     getPwRegistryDirectory,
     registryDirectoryAtLoad,
+    getManaged,
+    getManagedPath,
     getManagedShellPath,
     isTableMatch
 }

@@ -2,6 +2,7 @@ import fs from 'fs'
 import path from 'path'
 import assert from 'assert'
 import { createRequire } from 'module'
+import { registryDirectoryAtLoad, getManagedPath } from '../src/_pw.mjs'
 import { runChild, cleanEnv } from './tools/runChild.mjs'
 
 
@@ -77,6 +78,23 @@ describe('api-autoInstall', function() {
         assert.ok(x.result, x.out)
         assert.strict.deepStrictEqual(count(x.result.evs, 'install-start'), 0)
         assert.strict.deepStrictEqual([x.result.version, x.result.width], [expected.version, 120])
+    })
+
+    it('R-PW-INSTALL 02: 已安裝而執行檔被刪(標記檔仍在) → 刪去標記檔後重新下載, 啟動成功', async function() {
+        this.timeout(600000)
+        let fd = path.join(fdTmp, 'fresh')
+        let marker = path.join(fd, expected.dir, 'INSTALLATION_COMPLETE')
+        let exe = path.join(fd, path.relative(registryDirectoryAtLoad, getManagedPath('headless-shell')))
+        assert.strict.deepStrictEqual([fs.existsSync(marker), fs.existsSync(exe)], [true, true])
+        //前一案之瀏覽器剛關閉, 執行檔可能尚被占用, 故有上限地重試
+        fs.rmSync(exe, { maxRetries: 20, retryDelay: 200 })
+        assert.strict.deepStrictEqual([fs.existsSync(marker), fs.existsSync(exe)], [true, false])
+        let x = await run(fd)
+        assert.ok(x.result, x.out)
+        assert.strict.deepStrictEqual(x.result.code, undefined, x.out)
+        assert.strict.deepStrictEqual(x.result.evs.filter((v) => v.startsWith('install-')), ['install-start:headless-shell', 'install-fail:headless-shell', 'install-start:headless-shell', 'install-done:headless-shell'])
+        assert.strict.deepStrictEqual([x.result.version, x.result.width], [expected.version, 120])
+        assert.strict.deepStrictEqual([fs.existsSync(marker), fs.existsSync(exe)], [true, true])
     })
 
     it('多個程序同時首次啟動: 各至多安裝一次, 全部啟動成功(Playwright之安裝目錄鎖)', async function() {

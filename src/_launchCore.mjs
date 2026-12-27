@@ -29,8 +29,18 @@ let hooks = []
 //reMissing, 受管瀏覽器缺執行檔(playwright-core之executablePathOrDie)
 let reMissing = /Executable doesn't exist at/
 
-//reDeps, Linux缺系統相依
+//reDeps, Linux缺系統相依: Playwright自身之訊息(1.66.0起對Chromium系不再產生, 留供日後版本恢復該檢查)
 let reDeps = /Host system is missing dependencies|Missing system dependencies/
+
+//reLibErr, Linux缺系統相依: 動態載入器(glibc)找不到動態函式庫而寫於標準錯誤之訊息, [pid=N][err]為Playwright紀錄瀏覽器標準錯誤之前綴;
+//只收「找不到檔案」: 同以"error while loading shared libraries"開頭而原因為檔案毀損(file too short、invalid ELF header)等者, 安裝相依無法解決, 不收
+let reLibErr = /^\[pid=(\d+)\]\[err\] .*: error while loading shared libraries: [^:]+: cannot open shared object file: No such file or directory/
+
+//reLogPrefix, Playwright於Call log各列之前綴: 終端機色碼(於終端機下逐列加)、縮排、「- 」或重複列之「N × 」
+let reLogPrefix = new RegExp(`^(?:${String.fromCharCode(27)}\\[2m)?\\s*(?:- |\\d+ × )?`)
+
+//reNotDiag, 不是Playwright自己之診斷之列: 完整命令列(內有呼叫端之args)、瀏覽器之標準輸出與標準錯誤
+let reNotDiag = /^(?:<launching> |\[pid=\d+\]\[(?:out|err)\] )/
 
 
 /**
@@ -168,6 +178,25 @@ function errMsg(err) {
 
 
 /**
+ * 啟動失敗之原因是否為Linux缺系統相依(由Playwright之錯誤訊息判定; 平台與是否受管由呼叫者判斷)
+ *
+ * 各列去掉Call log之前綴後, 依列首之格式分辨來源:
+ * Playwright自己之診斷(reDeps)只於非命令列、非瀏覽器輸出之列判定(兩者之內容來自呼叫端或網頁、瀏覽器, 可含同字樣);
+ * 缺動態函式庫者須兩者皆成立: 標準錯誤有reLibErr之訊息, 且同一行程之離開碼為127(動態載入器失敗時之離開碼, 此時瀏覽器尚未開始執行)
+ */
+function isMissingDeps(msg) {
+    let lines = msg.split('\n').map((v) => v.replace(reLogPrefix, ''))
+    return lines.some((v) => {
+        if (!reNotDiag.test(v)) {
+            return reDeps.test(v)
+        }
+        let m = v.match(reLibErr)
+        return m !== null && lines.some((w) => w.startsWith(`[pid=${m[1]}] <process did exit: exitCode=127, signal=null>`))
+    })
+}
+
+
+/**
  * 將Playwright之啟動錯誤轉為本套件之固定詞彙錯誤; 原錯誤只交funLog
  */
 function toLaunchErr(err, st) {
@@ -186,7 +215,7 @@ function toLaunchErr(err, st) {
  * 啟動並於缺檔時依autoInstall安裝一次再啟動一次; Linux缺系統相依且installDeps時安裝相依一次再啟動一次
  *
  * 安裝之整體上限: st.installTimeout毫秒(未給為INSTALL_BUDGET_MS; 0表不限), 受管瀏覽器與系統相依兩次安裝共用(自第一次安裝開始起算),
- * 每次安裝以其剩餘毫秒交runInstall(逾時即結束安裝子行程樹並reject E_INSTALL); 多行程並行時後到者等Playwright安裝目錄鎖之時間發生於子行程內, 亦在此上限內
+ * 每次安裝以其剩餘毫秒交runInstall(逾時即結束安裝子行程樹並reject E_INSTALL; 受管瀏覽器裝完而執行檔不在者由runInstall再裝一次, 仍不在即E_INSTALL); 系統相依之安裝於同一執行緒內共用一次進行中者(見runInstall), 完成後各自再啟動一次; 多行程並行時後到者等Playwright安裝目錄鎖之時間發生於子行程內, 亦在此上限內
  *
  * @param {Object} o 輸入合併後之選項
  * @param {Object} st 輸入狀態物件(autoInstall、installDeps、installTimeout、onTrace、funLog、fn)
@@ -228,7 +257,7 @@ async function launchWithInstall(o, st, launch, deps = {}) {
                     continue
                 }
             }
-            if (!noInstall && isManaged(o) && platform === 'linux' && st.installDeps && !installedDeps && reDeps.test(msg)) {
+            if (!noInstall && isManaged(o) && platform === 'linux' && st.installDeps && !installedDeps && isMissingDeps(msg)) {
                 installedDeps = true
                 if (t0 === null) {
                     t0 = now()
@@ -324,7 +353,7 @@ function finalGate(st, o, legacyAtMerge) {
 }
 
 
-//logonChain, 登入守門開啟時, 非headless shell之真啟動於行程內依序進行(讀錯誤次數至瀏覽器啟動完成為一段), 使後一個啟動讀到前一個造成之增量
+//logonChain, 登入守門開啟時, 非headless shell之真啟動於同一執行緒內依序進行(模組層變數, worker_threads之各執行緒各有一份; 讀錯誤次數至瀏覽器啟動完成為一段), 使後一個啟動讀到前一個造成之增量
 let logonChain = Promise.resolve()
 
 function withLogonLock(kind, fn) {
@@ -448,6 +477,7 @@ export {
     checkEnv,
     isManaged,
     managedKind,
+    isMissingDeps,
     toLaunchErr,
     launchWithInstall,
     prepare,

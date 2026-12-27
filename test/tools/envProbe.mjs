@@ -30,7 +30,7 @@ let restore = wpw.setBrowserTypeForTest({
     },
 })
 
-let r = { codes: [], calls: 0, registryDirectoryAtLoad, installEnvBrowsersPath: getInstallEnv().PLAYWRIGHT_BROWSERS_PATH, pwRegistryDirectory: String(core.registry.registryDirectory) }
+let r = { codes: [], calls: 0, registryDirectoryAtLoad, installEnvBrowsersPath: getInstallEnv('headless-shell').PLAYWRIGHT_BROWSERS_PATH, pwRegistryDirectory: String(core.registry.registryDirectory) }
 try {
     for (let f of [() => wpw.launchChromium({ channel: 'chrome' }), () => wpw.launchChromiumPersistent('', {})]) {
         try {

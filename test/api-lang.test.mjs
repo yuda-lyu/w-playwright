@@ -2,8 +2,8 @@ import assert from 'assert'
 import { runChild, cleanEnv } from './tools/runChild.mjs'
 
 
-//api-lang: 啟動語系預設之真瀏覽器驗證(R-PW-LANG; R-PW-REAL; 排程第585項主控已定4)——headless shell(Chromium 159, revision 1255), 不經替身
-//背景: Chromium 159不再繼承主機系統語系(應用程式語系預設en-US), generic字族(sans-serif)之字型與行高隨之改變;
+//api-lang: 啟動語系預設之真瀏覽器驗證(R-PW-LANG; R-PW-REAL; 排程第585項主控已定4)——headless shell(版本隨所依之playwright-core), 不經替身
+//背景: Chromium 159起不再繼承主機系統語系(應用程式語系預設en-US), generic字族(sans-serif)之字型與行高隨之改變;
 //本套件於呼叫端未給--lang時補主機系統語系, 使 navigator.language 與 sans-serif之實際字型回到156(繼承主機)之行為
 //量測: navigator.language、CDP CSS.getPlatformFontsForNode(實際用於sans-serif之拉丁字與中文字之字型)、行高; 於子行程執行(test/tools/langProbe.mjs; 隱藏視窗、無頭)
 //鑑別力: 預設 vs 關閉(opt.lang:false) 之語系與字型必須不同(主機系統語系非en-US時); 關閉時為Chromium之預設en-US與其字型
@@ -62,7 +62,7 @@ describe('api-lang', function() {
         }
     })
 
-    it('opt.lang:false(關閉): 回到Chromium 159之預設語系en-US, 與預設不同(鑑別力; 主機系統語系為en-US者無從區分, 略過並寫明)', function() {
+    it('opt.lang:false(關閉): 回到Chromium 159起之預設語系en-US, 與預設不同(鑑別力; 主機系統語系為en-US者無從區分, 略過並寫明)', function() {
         assert.strict.deepStrictEqual(c.off.language, 'en-US')
         if (r.hostLang.toLowerCase() === 'en-us') {
             this.skip()
