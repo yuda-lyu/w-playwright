@@ -16,6 +16,7 @@ let ENV_DROP = [
     'PWTEST_UNDER_TEST',
     'PLAYWRIGHT_LEGACY_SCREENSHOT', //基準命令列依其值而變; 需要之案以extra給
     'W_PLAYWRIGHT_LOGON_GUARD', //預設關; 需要之案以extra開啟
+    'npm_config_loglevel', //為silent、error、warn時Playwright不印開始下載之列(npm test --silent即帶入silent), install-download事件隨之不發
 ]
 
 

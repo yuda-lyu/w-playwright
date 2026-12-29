@@ -18,6 +18,7 @@ import { checkLogonGuard, isLogonGuardOn } from './_logonGuard.mjs'
 //_launchCore, 兩個啟動入口之共同流程(內部; 原則4兩入口同一順序):
 //①快照opt → ②環境檢查(E_ENV) → ③版本檢查(E_PW_VERSION) → ④登入守門(E_LOGON_GUARD) → ⑤合併 → ⑥呼叫BrowserType(或測試替身) → ⑦缺檔時依autoInstall安裝一次再啟動一次(整體有時限) → ⑧對最終回傳之瀏覽器依序套onBrowserCreated之鉤子
 //⑥之前另做最後檢查(同步): 環境再檢、預設enable之環境變數變動即重新合併; 真BrowserType之每次呼叫(含安裝後重試、替身之next())皆先重讀登入守門
+//有替身時略過④(替身不一定真啟動), 由next()真啟動前之重讀判定; 替身與其next()、next(o)皆不安裝(⑦)
 
 
 //overrides, setBrowserTypeForTest設定之替身堆疊(空表用playwright-core之chromium; 生效者為堆疊頂)
@@ -35,6 +36,9 @@ let reDeps = /Host system is missing dependencies|Missing system dependencies/
 //reLibErr, Linux缺系統相依: 動態載入器(glibc)找不到動態函式庫而寫於標準錯誤之訊息, [pid=N][err]為Playwright紀錄瀏覽器標準錯誤之前綴;
 //只收「找不到檔案」: 同以"error while loading shared libraries"開頭而原因為檔案毀損(file too short、invalid ELF header)等者, 安裝相依無法解決, 不收
 let reLibErr = /^\[pid=(\d+)\]\[err\] .*: error while loading shared libraries: [^:]+: cannot open shared object file: No such file or directory/
+
+//reExit127, Playwright記錄瀏覽器行程以離開碼127結束之列
+let reExit127 = /^\[pid=(\d+)\] <process did exit: exitCode=127, signal=null>/
 
 //reLogPrefix, Playwright於Call log各列之前綴: 終端機色碼(於終端機下逐列加)、縮排、「- 」或重複列之「N × 」
 let reLogPrefix = new RegExp(`^(?:${String.fromCharCode(27)}\\[2m)?\\s*(?:- |\\d+ × )?`)
@@ -186,12 +190,20 @@ function errMsg(err) {
  */
 function isMissingDeps(msg) {
     let lines = msg.split('\n').map((v) => v.replace(reLogPrefix, ''))
+    //先收集離開碼為127之行程, 再逐列比對: 耗時隨列數線性(瀏覽器之輸出可有大量列)
+    let pids = new Set()
+    for (let v of lines) {
+        let m = v.match(reExit127)
+        if (m !== null) {
+            pids.add(m[1])
+        }
+    }
     return lines.some((v) => {
         if (!reNotDiag.test(v)) {
             return reDeps.test(v)
         }
         let m = v.match(reLibErr)
-        return m !== null && lines.some((w) => w.startsWith(`[pid=${m[1]}] <process did exit: exitCode=127, signal=null>`))
+        return m !== null && pids.has(m[1])
     })
 }
 
@@ -215,12 +227,12 @@ function toLaunchErr(err, st) {
  * 啟動並於缺檔時依autoInstall安裝一次再啟動一次; Linux缺系統相依且installDeps時安裝相依一次再啟動一次
  *
  * 安裝之整體上限: st.installTimeout毫秒(未給為INSTALL_BUDGET_MS; 0表不限), 受管瀏覽器與系統相依兩次安裝共用(自第一次安裝開始起算),
- * 每次安裝以其剩餘毫秒交runInstall(逾時即結束安裝子行程樹並reject E_INSTALL; 受管瀏覽器裝完而執行檔不在者由runInstall再裝一次, 仍不在即E_INSTALL); 系統相依之安裝於同一執行緒內共用一次進行中者(見runInstall), 完成後各自再啟動一次; 多行程並行時後到者等Playwright安裝目錄鎖之時間發生於子行程內, 亦在此上限內
+ * 每次安裝以其剩餘毫秒交runInstall(逾時即結束安裝子行程樹並reject E_INSTALL; 受管瀏覽器裝完而執行檔不在者由runInstall再裝一次, 仍不在即E_INSTALL); 系統相依之安裝共用一次進行中者(見runInstall), 完成後各自再啟動一次; 多行程並行時後到者等Playwright安裝目錄鎖之時間發生於子行程內, 亦在此上限內
  *
  * @param {Object} o 輸入合併後之選項
  * @param {Object} st 輸入狀態物件(autoInstall、installDeps、installTimeout、onTrace、funLog、fn)
  * @param {Function} launch 輸入啟動函數, 傳入o, 回傳Promise
- * @param {Object} [deps] 內部: 測試注入{ runInstall, platform, now }; noInstall為true時不安裝(替身層: 缺檔一律E_BROWSER_MISSING, 測試接縫不產生真下載)
+ * @param {Object} [deps] 內部: 測試注入{ runInstall, platform, now }; noInstall為true時不安裝(替身與其next()、next(o)之真啟動: 缺檔一律E_BROWSER_MISSING, 缺系統相依一律E_LAUNCH, 測試接縫不產生真下載)
  * @returns {Promise} 回傳Promise, resolve回傳launch之結果, reject回傳帶code之Error
  */
 async function launchWithInstall(o, st, launch, deps = {}) {
@@ -272,9 +284,27 @@ async function launchWithInstall(o, st, launch, deps = {}) {
 
 
 /**
- * 前置檢查(②~④)並合併(⑤), 回傳{ st, merged, info }; 拒絕時拋帶code之Error
+ * 讀登入守門, 拒絕時發'logon-reject'並拋E_LOGON_GUARD(前置檢查與真啟動前之重讀共用)
  */
-async function prepare(fn, opt) {
+async function guardLogon(st, kind) {
+    try {
+        await checkLogonGuard(kind)
+    }
+    catch (err) {
+        if (st.onTrace) {
+            callTrace(st.onTrace, { type: 'logon-reject', fn: st.fn, kind })
+        }
+        throw err
+    }
+}
+
+
+/**
+ * 前置檢查(②~④)並合併(⑤), 回傳{ st, merged, info }; 拒絕時拋帶code之Error
+ *
+ * hasFake為是否有替身: 有則略過④, 因替身不一定真啟動, 亦可以next(o)改啟動他種; 其真啟動前由callReal依實際之種類判定
+ */
+async function prepare(fn, opt, hasFake) {
 
     //①快照
     let st = parseLaunchOpt(opt, fn)
@@ -298,14 +328,8 @@ async function prepare(fn, opt) {
 
     //④登入守門(種類只依解析後之headless、channel、executablePath)
     let kind = browserKindOf({ headless: st.headless, channel: st.channel, executablePath: st.executablePath })
-    try {
-        await checkLogonGuard(kind)
-    }
-    catch (err) {
-        if (st.onTrace) {
-            callTrace(st.onTrace, { type: 'logon-reject', fn, kind })
-        }
-        throw err
+    if (!hasFake) {
+        await guardLogon(st, kind)
     }
 
     //⑤合併(內部缺陷時以固定詞彙E_LAUNCH失敗, 原錯誤只交funLog)
@@ -322,7 +346,7 @@ async function prepare(fn, opt) {
     }
 
     if (st.onTrace) {
-        callTrace(st.onTrace, { type: 'launch-options', fn, nArgs: info.nArgs, nDisable: info.nDisable, nEnable: info.nEnable, tableMatch: true, kind: info.kind })
+        callTrace(st.onTrace, { type: 'launch-options', fn, nArgs: info.nArgs, nDisable: info.nDisable, nEnable: info.nEnable, tableMatch: true, kind: info.kind, autoInstall: st.autoInstall, installDeps: st.installDeps })
     }
 
     return { st, merged, info, kind, legacyAtMerge }
@@ -353,7 +377,7 @@ function finalGate(st, o, legacyAtMerge) {
 }
 
 
-//logonChain, 登入守門開啟時, 非headless shell之真啟動於同一執行緒內依序進行(模組層變數, worker_threads之各執行緒各有一份; 讀錯誤次數至瀏覽器啟動完成為一段), 使後一個啟動讀到前一個造成之增量
+//logonChain, 登入守門開啟時, 非headless shell之真啟動於同一執行緒之同一份套件內依序進行(模組層變數, worker_threads之各執行緒、依賴樹內之各份套件各有一份; 讀錯誤次數至瀏覽器啟動完成為一段), 使後一個啟動讀到前一個造成之增量
 let logonChain = Promise.resolve()
 
 function withLogonLock(kind, fn) {
@@ -371,7 +395,7 @@ function withLogonLock(kind, fn) {
  */
 function callReal(st, kind, legacyAtMerge, invoke) {
     return (o) => withLogonLock(kind, async () => {
-        await checkLogonGuard(kind)
+        await guardLogon(st, kind)
         let o2 = finalGate(st, o, legacyAtMerge)
         return invoke(o2)
     })
@@ -408,27 +432,27 @@ function cloneOpt(v, depth = 0) {
  * launchChromium之本體
  */
 async function runLaunch(opt, fn = 'launchChromium', useOverride = true) {
-    //hs: onBrowserCreated之鉤子快照, 於呼叫當下(與opt之快照同時, 先於prepare之任何await與呼叫端回調)取得;
+    //fake、hs: 替身與onBrowserCreated之鉤子快照, 於呼叫當下(與opt之快照同時, 先於prepare之任何await與呼叫端回調)取得, 之後之設定與還原不影響進行中之啟動;
     //只有最外層呼叫套用(next(o)之內層呼叫useOverride為false, 其結果屬外層之一部分, 由外層對最終回傳者套一次)
-    let hs = useOverride ? getHooks() : []
-    let { st, merged, kind, legacyAtMerge } = await prepare(fn, opt)
-    let real = callReal(st, kind, legacyAtMerge, (o) => chromium.launch(o))
     let fake = useOverride ? getOverride() : null
+    let hs = useOverride ? getHooks() : []
+    let { st, merged, kind, legacyAtMerge } = await prepare(fn, opt, fake !== null)
+    let real = callReal(st, kind, legacyAtMerge, (o) => chromium.launch(o))
     let go = null
     if (fake) {
         //next: 無參數時以已合併之選項(複本)呼叫真BrowserType; 有參數時對其重走完整流程(檢查與合併)後呼叫真BrowserType
         let base = cloneOpt(merged)
         let next = (o2) => {
             if (o2 === undefined) {
-                return launchWithInstall(cloneOpt(base), st, real)
+                return launchWithInstall(cloneOpt(base), st, real, { noInstall: true })
             }
             return runLaunch(o2, fn, false)
         }
-        //替身層不自動安裝(測試接縫不產生真下載); 替身以原fake為this呼叫
+        //替身與其next()、next(o)皆不自動安裝(測試接縫不產生真下載); 替身以原fake為this呼叫
         go = () => launchWithInstall(cloneOpt(merged), st, (o) => fake.launch.call(fake.self, finalGate(st, o, legacyAtMerge), next), { noInstall: true })
     }
     else {
-        go = () => launchWithInstall(merged, st, real)
+        go = () => launchWithInstall(merged, st, real, { noInstall: !useOverride })
     }
     return withHooks(go, hs, st, fn, 'browser')
 }
@@ -438,16 +462,16 @@ async function runLaunch(opt, fn = 'launchChromium', useOverride = true) {
  * launchChromiumPersistent之本體
  */
 async function runLaunchPersistent(userDataDir, opt, fn = 'launchChromiumPersistent', useOverride = true) {
-    let hs = useOverride ? getHooks() : []
-    let { st, merged, kind, legacyAtMerge } = await prepare(fn, opt)
-    let real = callReal(st, kind, legacyAtMerge, (o) => chromium.launchPersistentContext(userDataDir, o))
     let fake = useOverride ? getOverride() : null
+    let hs = useOverride ? getHooks() : []
+    let { st, merged, kind, legacyAtMerge } = await prepare(fn, opt, fake !== null)
+    let real = callReal(st, kind, legacyAtMerge, (o) => chromium.launchPersistentContext(userDataDir, o))
     let go = null
     if (fake) {
         let base = cloneOpt(merged)
         let next = (o2) => {
             if (o2 === undefined) {
-                return launchWithInstall(cloneOpt(base), st, real)
+                return launchWithInstall(cloneOpt(base), st, real, { noInstall: true })
             }
             return runLaunchPersistent(userDataDir, o2, fn, false)
         }
@@ -459,7 +483,7 @@ async function runLaunchPersistent(userDataDir, opt, fn = 'launchChromiumPersist
         }, { noInstall: true })
     }
     else {
-        go = () => launchWithInstall(merged, st, real)
+        go = () => launchWithInstall(merged, st, real, { noInstall: !useOverride })
     }
     return withHooks(go, hs, st, fn, 'persistent')
 }

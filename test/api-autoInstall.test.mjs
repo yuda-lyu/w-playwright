@@ -27,6 +27,11 @@ function run(fd, args = []) {
     return runChild('./test/tools/runAutoInstall.mjs', args, cleanEnv({ PLAYWRIGHT_BROWSERS_PATH: fd, W_PLAYWRIGHT_LOGON_GUARD: '1' }), 600000)
 }
 
+//seqOf, 安裝之起訖事件(不含install-download: 其件數為所下載之項目數與重試次數)
+function seqOf(evs) {
+    return evs.filter((v) => v.startsWith('install-') && !v.startsWith('install-download'))
+}
+
 function count(evs, type) {
     return evs.filter((v) => v.startsWith(type)).length
 }
@@ -66,7 +71,7 @@ describe('api-autoInstall', function() {
         let x = await run(fd)
         assert.ok(x.result, x.out)
         assert.strict.deepStrictEqual(x.result.code, undefined, x.out)
-        assert.strict.deepStrictEqual(x.result.evs.filter((v) => v.startsWith('install-')), ['install-start:headless-shell', 'install-done:headless-shell'])
+        assert.strict.deepStrictEqual(seqOf(x.result.evs), ['install-start:headless-shell', 'install-done:headless-shell'])
         assert.strict.deepStrictEqual([x.result.version, x.result.width], [expected.version, 120])
         assert.strict.deepStrictEqual(fs.existsSync(path.join(fd, expected.dir)), true)
     })
@@ -92,7 +97,7 @@ describe('api-autoInstall', function() {
         let x = await run(fd)
         assert.ok(x.result, x.out)
         assert.strict.deepStrictEqual(x.result.code, undefined, x.out)
-        assert.strict.deepStrictEqual(x.result.evs.filter((v) => v.startsWith('install-')), ['install-start:headless-shell', 'install-fail:headless-shell', 'install-start:headless-shell', 'install-done:headless-shell'])
+        assert.strict.deepStrictEqual(seqOf(x.result.evs), ['install-start:headless-shell', 'install-fail:headless-shell', 'install-start:headless-shell', 'install-done:headless-shell'])
         assert.strict.deepStrictEqual([x.result.version, x.result.width], [expected.version, 120])
         assert.strict.deepStrictEqual([fs.existsSync(marker), fs.existsSync(exe)], [true, true])
     })

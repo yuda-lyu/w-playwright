@@ -13,7 +13,9 @@ let warned = new Set()
 
 
 /**
- * 判斷一般物件(O1): 原型為Object.prototype或null; 存取拋錯(已撤銷之Proxy)視為否
+ * 判斷一般物件(O1): 原型為null, 或原型之原型為null(即Object.prototype, 含他領域〔vm等〕者; 不以物件身分比較, 他領域之Object.prototype與本領域者不是同一個); 存取拋錯(已撤銷之Proxy)視為否
+ *
+ * 類別實例與Object.create({})之原型之原型不為null, 故不收
  */
 function isO1(v) {
     if (v === null || typeof v !== 'object') {
@@ -24,7 +26,7 @@ function isO1(v) {
             return false
         }
         let p = Object.getPrototypeOf(v)
-        return p === Object.prototype || p === null
+        return p === null || Object.getPrototypeOf(p) === null
     }
     catch (err) {
         return false
@@ -75,7 +77,7 @@ function isF1(v) {
 /**
  * 解析計時毫秒(N2範圍子型'timer'): 有限number或數字字串(轉值後使用, K4), 範圍0~2147483647; 回{ok, v}
  *
- * 0於各鍵表不限, 故字串須明給0才得0: 負者(含'-0'與轉值後為-0之'-1e-999')、非零而轉值後為0者('1e-999')皆無效
+ * 0於各鍵表不限, 故須明給0才得0: 負者(含-0、'-0'與轉值後為-0之'-1e-999')、非零而轉值後為0之字串('1e-999')皆無效
  */
 function parseTimer(v) {
     let n = null
@@ -92,7 +94,7 @@ function parseTimer(v) {
             }
         }
     }
-    if (n === null || !Number.isFinite(n) || n < 0 || n > TIMER_MAX) {
+    if (n === null || !Number.isFinite(n) || n < 0 || Object.is(n, -0) || n > TIMER_MAX) {
         return { ok: false, v: null }
     }
     return { ok: true, v: n }
@@ -131,21 +133,21 @@ function readArray(v) {
  * 快照opt(V11): 每個自有可列舉字串鍵只讀一次, 讀取拋錯之鍵記為無效
  *
  * @param {*} opt 輸入opt
- * @returns {Object} 回傳{ given, ok, keys }; given為是否有給(undefined、null視為未給), ok為opt本身是否為一般物件, keys為各鍵之{ ok, v }
+ * @returns {Object} 回傳{ ok, keys }; ok為opt本身是否可用(未給〔undefined、null〕或為一般物件), keys為各鍵之{ ok, v }
  */
 function snapshotOpt(opt) {
     if (opt === undefined || opt === null) {
-        return { given: false, ok: true, keys: {} }
+        return { ok: true, keys: {} }
     }
     if (!isO1(opt)) {
-        return { given: true, ok: false, keys: {} }
+        return { ok: false, keys: {} }
     }
     let names = null
     try {
         names = Reflect.ownKeys(opt)
     }
     catch (err) {
-        return { given: true, ok: false, keys: {} }
+        return { ok: false, keys: {} }
     }
     let keys = {}
     for (let k of names) {
@@ -171,7 +173,7 @@ function snapshotOpt(opt) {
             keys[k] = { ok: false, v: undefined }
         }
     }
-    return { given: true, ok: true, keys }
+    return { ok: true, keys }
 }
 
 
@@ -242,6 +244,19 @@ function warnInvalid(st, fn, key, desc, defDesc) {
 
 
 /**
+ * 讀取自有鍵之值, 非自有或存取拋錯回undefined(永不拋錯)
+ */
+function readOwn(v, key) {
+    try {
+        return Object.prototype.hasOwnProperty.call(v, key) ? v[key] : undefined
+    }
+    catch (err) {
+        return undefined
+    }
+}
+
+
+/**
  * 解析opt之共通鍵(debug、funLog、onTrace), 回傳狀態物件{ debug, funLog, onTrace, snap }
  *
  * @param {*} opt 輸入opt
@@ -289,9 +304,9 @@ function parseCommon(opt, fn) {
         warnInvalid(st, fn, 'debug', 'a boolean', 'false')
     }
 
-    //opt本身無效
-    if (snap.given && !snap.ok) {
-        warnInvalid(st, fn, '', 'a plain object', '{}')
+    //opt本身無效: 各鍵一律取預設(st不變), 只另讀其自有之debug、funLog供提示之用
+    if (!snap.ok) {
+        warnInvalid({ debug: readOwn(opt, 'debug'), funLog: readOwn(opt, 'funLog') }, fn, '', 'a plain object', '{}')
     }
 
     return st

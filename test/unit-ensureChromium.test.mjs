@@ -2,6 +2,7 @@ import fs from 'fs'
 import path from 'path'
 import assert from 'assert'
 import { mock } from 'node:test'
+import core from 'playwright-core/lib/coreBundle'
 import { launchWithInstall, callReal, isMissingDeps } from '../src/_launchCore.mjs'
 import { logonState } from '../src/_logonGuard.mjs'
 import { ensureChromiumCore } from '../src/ensureChromium.mjs'
@@ -286,6 +287,21 @@ describe('unit-ensureChromium', function() {
             assert.strict.deepStrictEqual(isMissingDeps(['browserType.launch: ', box].join('\n')), true)
         })
 
+        it('多個行程之紀錄交錯時, 以同一行程之離開碼判定, 與兩列之先後及其間之列數無關; 耗時隨列數線性(平方成長者於此列數須7秒以上)', function() {
+            let lib = (pid) => `[pid=${pid}][err] ${SHELL}${LIB_MISSING}`
+            let exit = (pid, code) => `  - [pid=${pid}] <process did exit: exitCode=${code}, signal=null>`
+            let is = (...lines) => isMissingDeps(lines.join('\n'))
+            assert.strict.deepStrictEqual(is(lib(1), lib(2), exit(1, 1), exit(2, 127)), true)
+            assert.strict.deepStrictEqual(is(exit(3, 127), exit(2, 127), lib(1), lib(2)), true)
+            assert.strict.deepStrictEqual(is(lib(1), lib(2), exit(1, 1), exit(2, 0), exit(3, 127), exit(12, 127)), false)
+            let many = Array.from({ length: 8000 }, (v, i) => lib(i))
+            let t0 = performance.now()
+            assert.strict.deepStrictEqual(is(...many), false)
+            assert.strict.deepStrictEqual(is(...many, exit(7999, 127)), true)
+            let ms = performance.now() - t0
+            assert.ok(ms < 2500, `${ms}ms`)
+        })
+
         it('非root而無法提升權限: 啟動以E_INSTALL失敗, 訊息載明須為root或可免密碼使用sudo, 不再啟動', async function() {
             let { launch, calls } = mk([new Error(rawExit()), 'browser'], { platform: 'linux' })
             let { sp, calls: spawns } = fakeSpawn([{ code: 1, out: 'Switching to root user to install dependencies...\n', err: 'Password: su: Authentication failure\n' }])
@@ -316,7 +332,8 @@ describe('unit-ensureChromium', function() {
                 invokes++
                 throw errMissing()
             }
-            let st = st0()
+            let evs = []
+            let st = st0({ onTrace: (e) => evs.push(e) })
             let real = callReal(st, 'chromium', false, invoke)
             let ri = async () => {
                 bad = 1 //安裝期間發生錯誤密碼
@@ -336,6 +353,8 @@ describe('unit-ensureChromium', function() {
             }
             assert.strict.deepStrictEqual(reads, [0, 1])
             assert.strict.deepStrictEqual(invokes, 1)
+            //此時之拒絕亦發logon-reject(與前置檢查同)
+            assert.strict.deepStrictEqual(evs.map((e) => ({ ...e })), [{ type: 'logon-reject', fn: 'launchChromium', kind: 'chromium' }])
         })
 
         it('其他錯誤 → E_LAUNCH, 不安裝', async function() {
@@ -862,6 +881,71 @@ describe('unit-ensureChromium', function() {
                     throw new Error('y')
                 }
             }, { spawn: c.sp, platform: 'win32', getManaged }), { kind: 'headless-shell' })
+        })
+
+        it('onTrace: 每次開始下載一個項目發一件install-download(名稱與修訂號, 不含網址; 重試各一件), 與輸出如何分段到達、有無終端機色碼無關', async function() {
+            let esc = String.fromCharCode(27)
+            let from = (url) => `${esc}[2m from ${url}${esc}[22m\n`
+            let shell = 'Downloading Chrome Headless Shell 161.0.8219.4 (playwright chromium-headless-shell v1260)'
+            let ff = 'Downloading FFmpeg (playwright ffmpeg v1011)'
+            let out = [
+                shell + from('https://user:secret@mirror.example.com/a.zip'),
+                '|■■■■■■■■                                                                        |  10% of 100 MiB\n',
+                shell + ' from https://mirror.example.com/b.zip\n',
+                'Chrome Headless Shell 161.0.8219.4 (playwright chromium-headless-shell v1260) downloaded to C:\\x\\chromium_headless_shell-1260\n',
+                //非列首、缺名稱或修訂號者不算
+                `note: ${ff}${from('https://x')}`,
+                'Downloading something else from https://x\n',
+                'Downloading A (playwright a) from https://x\n',
+                ff + from('https://x'),
+            ].join('')
+            let exp = [
+                { type: 'install-start', kind: 'headless-shell' },
+                { type: 'install-download', kind: 'headless-shell', name: 'chromium-headless-shell', revision: '1260' },
+                { type: 'install-download', kind: 'headless-shell', name: 'chromium-headless-shell', revision: '1260' },
+                { type: 'install-download', kind: 'headless-shell', name: 'ffmpeg', revision: '1011' },
+                { type: 'install-done', kind: 'headless-shell' },
+            ]
+            for (let size of [1, 7, 90, 4000, out.length]) {
+                let evs = []
+                let { sp, cps } = fakeSpawn([{ hang: true }])
+                let p = ensureChromiumCore({ onTrace: (e) => evs.push(e) }, { spawn: sp, platform: 'win32', getManaged })
+                await until(() => cps.length === 1)
+                //標準錯誤之同字樣不算
+                cps[0].stderr.emit('data', Buffer.from(shell + '\n'))
+                for (let i = 0; i < out.length; i += size) {
+                    cps[0].stdout.emit('data', out.slice(i, i + size))
+                }
+                cps[0].emit('close', 0, null)
+                await p
+                assert.strict.deepStrictEqual(evs.map((e) => ({ ...e })), exp, String(size))
+                assert.ok(evs.every((e) => Object.isFrozen(e)))
+            }
+        })
+
+        it('install-download: 尚未換行之輸出只留前段(長度有上限), 超過者該列不計, 其後之列照常', async function() {
+            let evs = []
+            let { sp, cps } = fakeSpawn([{ hang: true }])
+            let p = ensureChromiumCore({ onTrace: (e) => evs.push(e) }, { spawn: sp, platform: 'win32', getManaged })
+            await until(() => cps.length === 1)
+            cps[0].stdout.emit('data', `Downloading ${'x'.repeat(HEAD_MAX)} (playwright a v1) from https://x`)
+            cps[0].stdout.emit('data', '\nDownloading B (playwright b v2) from https://x\n')
+            cps[0].emit('close', 0, null)
+            await p
+            assert.strict.deepStrictEqual(evs.filter((e) => e.type === 'install-download').map((e) => [e.name, e.revision]), [['b', '2']])
+        })
+
+        it('install-download所依之輸出格式與Playwright一致(升版後改變者轉紅): 以其自己之標題函數產生各受管項目之列, 皆得該項目之名稱與修訂號', async function() {
+            let src = fs.readFileSync(path.join(path.dirname(cliPath), 'lib', 'coreBundle.js'), 'utf8')
+            assert.ok(/`Downloading \$\{title\}` \+ [\w.]+\(` from \$\{\w+\}`\)/.test(src), '抽不到「Downloading <標題> from <網址>」之輸出')
+            let reg = core.registry.registry
+            let items = reg.executables().filter((e) => ['chromium', 'chromium-headless-shell', 'ffmpeg', 'winldd'].includes(e.name))
+            assert.strict.deepStrictEqual(items.length, 4)
+            let out = items.map((e) => `Downloading ${reg.calculateDownloadTitle(e)} from https://x\n`).join('')
+            let evs = []
+            let { sp } = fakeSpawn([{ code: 0, out }])
+            await ensureChromiumCore({ onTrace: (e) => evs.push(e) }, { spawn: sp, platform: 'win32', getManaged })
+            assert.strict.deepStrictEqual(evs.filter((e) => e.type === 'install-download').map((e) => [e.name, e.revision]), items.map((e) => [e.name, String(e.revision)]))
         })
 
         it('逾時(數字字串轉值後使用, K4): 以taskkill /T /F結束子行程樹(windowsHide)並E_INSTALL', async function() {

@@ -10,6 +10,11 @@ import { pushOverride, removeOverride } from './_launchCore.mjs'
  * - fake.launchPersistentContext(userDataDir, mergedOpt, next): 同上, 對應真chromium.launchPersistentContext(未提供此方法時, launchChromiumPersistent以E_LAUNCH失敗)
  * 替身之拋錯依真啟動之規則轉為固定詞彙錯誤(訊息含"Executable doesn't exist at"者視為受管瀏覽器缺檔)
  *
+ * 有替身時:
+ * - 一律不安裝: 替身與next()、next(o)之真啟動缺檔者為E_BROWSER_MISSING, 缺Linux系統相依者為E_LAUNCH, autoInstall、installDeps不生效(須真啟動者先以ensureChromium裝好)
+ * - 登入守門只於next()、next(o)真啟動前依實際啟動之種類檢查: 替身不真啟動者不受其影響
+ * - 替身於呼叫launchChromium、launchChromiumPersistent之當下取得, 之後之設定與還原不影響進行中之啟動
+ *
  * 同一行程內使用端之src與測試取同一個主檔模組, 替換對兩者同時有效(依賴樹有兩份本套件時只作用於呼叫者那一份, 使用端之接線測試須斷言替身確被呼叫);
  * 多次設定時以最後設定且未還原者生效(替換, 非疊放: 只有堆疊頂之替身被呼叫, 其下者不被呼叫; 需要「各處皆生效、可疊放」之啟動後處理者改用onBrowserCreated, 它與本函數正交, 自設替身時仍生效);
  * 還原函數只移除自己這一份(不論還原順序), 重複呼叫無作用; 替身之方法以原fake物件為this呼叫

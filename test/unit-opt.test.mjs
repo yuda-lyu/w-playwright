@@ -1,10 +1,12 @@
 import assert from 'assert'
+import vm from 'vm'
 import wpw from '../src/WPlaywright.mjs'
 import pwDefaults from '../src/pwDefaults.mjs'
 import { EventEmitter } from 'events'
 import { parseLaunchOpt } from '../src/getChromiumLaunchOptions.mjs'
 import { ensureChromiumCore } from '../src/ensureChromium.mjs'
 import { parseTimer, isB1, isS1, isO1, ARRAY_MAX, _resetWarned } from '../src/_check.mjs'
+import { fakeSpawn } from './tools/fakeSpawn.mjs'
 import { muteSysLang } from './tools/sysLang.mjs'
 
 
@@ -54,6 +56,103 @@ describe('unit-opt', function() {
             },
         })
         assert.strict.deepStrictEqual(JSON.stringify(g(p)), JSON.stringify(g()))
+    })
+
+    it('O1: 他領域(vm等)建立之一般物件照收, 他領域之類別實例、陣列、Date等不收; 原型為無原型之物件者照收', async function() {
+        let run = (code) => vm.runInNewContext(code)
+        for (let code of ['({})', 'Object.create(null)', '({ args: [] })']) {
+            assert.strict.deepStrictEqual(isO1(run(code)), true, code)
+        }
+        assert.strict.deepStrictEqual(isO1(Object.create(Object.create(null))), true)
+        for (let code of ['class C {}; new C()', '[]', 'new Date()', 'new Map()', 'Object.create({})', '(() => {})', '1', '"x"', 'null']) {
+            assert.strict.deepStrictEqual(isO1(run(code)), false, code)
+        }
+        //整份opt與本領域者同一結果(巢狀之陣列亦照收)
+        let code = '({ headless: false, channel: "chrome", args: ["--x"], ignoreDefaultArgs: ["--y"], timeout: 5 })'
+        let own = { headless: false, channel: 'chrome', args: ['--x'], ignoreDefaultArgs: ['--y'], timeout: 5 }
+        assert.strict.deepStrictEqual(JSON.stringify(g(run(code))), JSON.stringify(g(own)))
+        assert.ok(g(own).args.includes('--x'))
+        //setBrowserTypeForTest之fake同一判準
+        let restore = wpw.setBrowserTypeForTest(run('({ launch: async () => "vm" })'))
+        try {
+            assert.ok(await wpw.launchChromium() === 'vm')
+        }
+        finally {
+            restore()
+        }
+    })
+
+    it('O1+debug: opt本身非一般物件而其自有之debug為true者以固定詞彙提示(交其自有之funLog, 無則console.warn), 其餘鍵不讀、取預設; 每函數每行程一次', async function() {
+        class C {
+            constructor(o) {
+                Object.assign(this, o)
+            }
+        }
+        let text = (fn) => `[w-playwright ${fn}] invalid opt: must be a plain object, using default {}`
+        let mks = {
+            '類別實例': (o) => new C(o),
+            '陣列': (o) => Object.assign([], o),
+            '函數': (o) => Object.assign(() => {}, o),
+            'Map': (o) => Object.assign(new Map(), o),
+            '列舉鍵名即拋錯之Proxy': (o) => new Proxy(o, {
+                ownKeys() {
+                    throw new Error('x')
+                },
+            }),
+        }
+        for (let name of Object.keys(mks)) {
+            _resetWarned()
+            let logs = []
+            let opt = mks[name]({ debug: true, funLog: (label, safe, detail) => logs.push([label, safe, detail]), headless: false, args: ['--x'] })
+            assert.strict.deepStrictEqual(JSON.stringify(g(opt)), JSON.stringify(g()), name)
+            g(opt)
+            assert.strict.deepStrictEqual(logs, [['warn', text('getChromiumLaunchOptions'), undefined]], name)
+        }
+        //各函數皆提示
+        _resetWarned()
+        let logs = []
+        let bad = new C({ debug: true, funLog: (label, safe) => logs.push(safe) })
+        let restore = wpw.setBrowserTypeForTest({ launch: async () => 'b', launchPersistentContext: async () => 'c' })
+        try {
+            await wpw.launchChromium(bad)
+            await wpw.launchChromiumPersistent('', bad)
+        }
+        finally {
+            restore()
+        }
+        wpw.findSystemChrome(bad)
+        let { sp } = fakeSpawn([{ code: 0 }])
+        await ensureChromiumCore(bad, { spawn: sp, platform: 'win32', getManaged: () => ({ fp: '' }) })
+        assert.strict.deepStrictEqual(logs, ['launchChromium', 'launchChromiumPersistent', 'findSystemChrome', 'ensureChromium'].map(text))
+        //不提示: debug未給、非true、繼承而得、讀取拋錯, 原始值, 已撤銷之Proxy; 皆不拋錯
+        _resetWarned()
+        logs = []
+        let funLog = (label, safe) => logs.push(safe)
+        let save = console.warn
+        console.warn = (s) => logs.push(s)
+        try {
+            let thrower = Object.defineProperty([], 'debug', {
+                get() {
+                    throw new Error('x')
+                },
+            })
+            let rv = Proxy.revocable({ debug: true, funLog }, {})
+            rv.revoke()
+            for (let v of [new C({ funLog }), new C({ debug: 'true', funLog }), new C({ debug: false, funLog }), Object.create({ debug: true, funLog }), thrower, rv.proxy, 1, 'x', true, Symbol('s')]) {
+                assert.strict.deepStrictEqual(JSON.stringify(g(v)), JSON.stringify(g()))
+            }
+            assert.strict.deepStrictEqual(logs, [])
+            //無可用之funLog者走console.warn
+            for (let o of [{ debug: true }, { debug: true, funLog: 'x' }]) {
+                _resetWarned()
+                logs = []
+                g(new C(o))
+                assert.strict.deepStrictEqual(logs, [text('getChromiumLaunchOptions')])
+            }
+        }
+        finally {
+            console.warn = save
+        }
     })
 
     it('V11: 每個鍵只讀一次(存取器計讀次數＝1, 含launchChromium之完整流程)', async function() {
@@ -160,8 +259,8 @@ describe('unit-opt', function() {
             assert.strict.deepStrictEqual(parseTimer(v), { ok: true, v: e }, String(v))
         }
         let bad = ['-', 'NP', '', '0x10', null, undefined, true, 'true', NaN, Infinity, 'Infinity', 10n, 2147483648, -1, new Number(5), {}, [], '1,000', '１２３', // eslint-disable-line no-new-wrappers
-            //負之數字字串(含轉值後為-0者)、非零而轉值後為0者: 0表不限, 只有明給0才算
-            '-1', '-.5', '-0', ' -0.0 ', '-1e-999', '1e-999', '+1e-999', '0.1e-400', '.01E-999']
+            //負者(含-0與轉值後為-0之字串)、非零而轉值後為0者: 0表不限, 只有明給0才算
+            -0, '-1', '-.5', '-0', ' -0.0 ', '-1e-999', '1e-999', '+1e-999', '0.1e-400', '.01E-999']
         for (let v of bad) {
             assert.strict.deepStrictEqual(parseTimer(v).ok, false, String(v))
         }
@@ -294,8 +393,8 @@ describe('unit-opt', function() {
         }
         let restore = wpw.setBrowserTypeForTest({ launch: async () => 'b', launchPersistentContext: async (d) => 'c:' + d })
         try {
-            assert.strict.deepStrictEqual(await wpw.launchChromiumPersistent('', {}), 'c:')
-            assert.strict.deepStrictEqual(await wpw.launchChromiumPersistent('C:\\abs\\dir'), 'c:C:\\abs\\dir')
+            assert.ok(await wpw.launchChromiumPersistent('', {}) === 'c:')
+            assert.ok(await wpw.launchChromiumPersistent('C:\\abs\\dir') === 'c:C:\\abs\\dir')
         }
         finally {
             restore()

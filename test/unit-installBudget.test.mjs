@@ -362,8 +362,8 @@ describe('unit-installBudget', function() {
             }
         })
 
-        it('R-PW-BUDGET 11: 無效值(負數、非零而轉值後為0之字串、NaN、Infinity、超過上限、布林、物件、陣列、空字串、非數字字串)→預設並以固定詞彙提示(不含傳入之值)', function() {
-            let bads = [-1, NaN, Infinity, TIMER_MAX + 1, true, false, {}, [], '', 'abc', ' ', '1,000', '-0', '1e-999', '-1e-999', Symbol('s'), () => {}]
+        it('R-PW-BUDGET 11: 無效值(負數、-0、非零而轉值後為0之字串、NaN、Infinity、超過上限、布林、物件、陣列、空字串、非數字字串)→預設並以固定詞彙提示(不含傳入之值)', function() {
+            let bads = [-1, -0, NaN, Infinity, TIMER_MAX + 1, true, false, {}, [], '', 'abc', ' ', '1,000', '-0', '1e-999', '-1e-999', Symbol('s'), () => {}]
             for (let b of bads) {
                 let r = parse(b)
                 assert.strict.deepStrictEqual(r.v, INSTALL_BUDGET_MS, String(typeof b))

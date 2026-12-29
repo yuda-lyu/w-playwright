@@ -29,7 +29,13 @@ function getExpected() {
     let fp = require.resolve('playwright-core/package.json')
     let bs = JSON.parse(fs.readFileSync(path.join(path.dirname(fp), 'browsers.json'), 'utf8'))
     let b = bs.browsers.find((v) => v.name === 'chromium-headless-shell')
-    return { dir: `chromium_headless_shell-${b.revision}` }
+    return { dir: `chromium_headless_shell-${b.revision}`, download: `install-download:headless-shell:chromium-headless-shell:${b.revision}` }
+}
+
+//splitEvs, 將install-*事件分為安裝之起訖(seq)與下載(downs, R-PW-TRACE之install-download): 下載之次數隨Playwright之重試而定, 不列入起訖之比對
+function splitEvs(evs) {
+    let isDown = (v) => v.startsWith('install-download')
+    return { seq: evs.filter((v) => v.startsWith('install-') && !isDown(v)), downs: evs.filter(isDown) }
 }
 
 //mkLock, 建立空的瀏覽器目錄並放入安裝目錄鎖(holder: 'live'為持有中、'stale'為已過期之殘留)
@@ -142,7 +148,7 @@ describe('api-installBudget', function() {
             assert.ok(x.result, x.out)
             assert.strict.deepStrictEqual(x.result.code, 'E_INSTALL', x.out)
             assert.strict.deepStrictEqual(x.result.message, 'browser installation timed out', x.out)
-            assert.strict.deepStrictEqual(x.result.evs.filter((v) => v.startsWith('install-')), ['install-start:headless-shell', 'install-fail:headless-shell:-1'])
+            assert.strict.deepStrictEqual(splitEvs(x.result.evs), { seq: ['install-start:headless-shell', 'install-fail:headless-shell:-1'], downs: [] })
             //不早於預算, 且於預算加結束子行程樹之等待上限(10秒)與餘裕內結束(未懸置)
             assert.ok(x.result.ms >= ms - 100 && x.result.ms < ms + 30000, String(x.result.ms))
             assert.strict.deepStrictEqual(fs.existsSync(path.join(fd, expected.dir)), false)
@@ -155,7 +161,10 @@ describe('api-installBudget', function() {
             assert.ok(x.result, x.out)
             assert.strict.deepStrictEqual(x.result.code, 'E_INSTALL', x.out)
             assert.strict.deepStrictEqual(x.result.message, DOWNLOAD_FAIL, x.out)
-            assert.strict.deepStrictEqual(x.result.evs.filter((v) => v.startsWith('install-')), ['install-start:headless-shell', 'install-fail:headless-shell:1'])
+            let { seq, downs } = splitEvs(x.result.evs)
+            assert.strict.deepStrictEqual(seq, ['install-start:headless-shell', 'install-fail:headless-shell:1'])
+            //R-PW-TRACE: 真CLI每次嘗試下載各一件install-download, 載明名稱與修訂號(不含網址)
+            assert.strict.deepStrictEqual([...new Set(downs)], [expected.download], x.out)
             assert.ok(x.result.ms < 55000, String(x.result.ms))
             assert.strict.deepStrictEqual(fs.existsSync(path.join(fd, expected.dir)), false)
         })
@@ -168,7 +177,9 @@ describe('api-installBudget', function() {
             let x = await run(fd, 60000, mode)
             assert.ok(x.result, x.out)
             assert.strict.deepStrictEqual([x.result.code, x.result.message], ['E_INSTALL', DOWNLOAD_FAIL], x.out)
-            assert.strict.deepStrictEqual(x.result.evs.filter((v) => v.startsWith('install-')), ['install-start:headless-shell', 'install-fail:headless-shell:0', 'install-start:headless-shell', 'install-fail:headless-shell:1'])
+            assert.strict.deepStrictEqual(splitEvs(x.result.evs).seq, ['install-start:headless-shell', 'install-fail:headless-shell:0', 'install-start:headless-shell', 'install-fail:headless-shell:1'])
+            //下載只發生在第二次安裝之後: 第一次被略過者無install-download
+            assert.strict.deepStrictEqual(x.result.evs.indexOf(expected.download) > x.result.evs.lastIndexOf('install-start:headless-shell'), true, x.out)
             assert.strict.deepStrictEqual(fs.existsSync(exe), false)
         })
 
@@ -181,7 +192,7 @@ describe('api-installBudget', function() {
         let x = await run(fd, 60000, 'ensure')
         assert.ok(x.result, x.out)
         assert.strict.deepStrictEqual([x.result.code, x.result.message], ['E_INSTALL', MISSING], x.out)
-        assert.strict.deepStrictEqual(x.result.evs.filter((v) => v.startsWith('install-')), ['install-start:headless-shell', 'install-fail:headless-shell:0', 'install-start:headless-shell', 'install-fail:headless-shell:0'])
+        assert.strict.deepStrictEqual(splitEvs(x.result.evs), { seq: ['install-start:headless-shell', 'install-fail:headless-shell:0', 'install-start:headless-shell', 'install-fail:headless-shell:0'], downs: [] })
         assert.strict.deepStrictEqual([fs.existsSync(marker), fs.existsSync(exe)], [true, false])
     })
 
@@ -197,8 +208,11 @@ describe('api-installBudget', function() {
             let rs = await Promise.all(xs)
             for (let x of rs) {
                 assert.ok(x.result, x.out)
-                assert.strict.deepStrictEqual(x.result, { code: 'OK', evs: ['install-start:headless-shell', 'install-fail:headless-shell:0', 'install-start:headless-shell', 'install-done:headless-shell'] }, x.out)
+                assert.strict.deepStrictEqual(x.result.code, 'OK', x.out)
+                assert.strict.deepStrictEqual(splitEvs(x.result.evs).seq, ['install-start:headless-shell', 'install-fail:headless-shell:0', 'install-start:headless-shell', 'install-done:headless-shell'], x.out)
             }
+            //實際下載者只有一個行程, 只有它有install-download
+            assert.strict.deepStrictEqual(rs.flatMap((x) => splitEvs(x.result.evs).downs), ['install-download:headless-shell'])
             assert.strict.deepStrictEqual(host.hits.map((v) => path.posix.basename(v)), [`${path.basename(path.dirname(exe))}.zip`])
             assert.strict.deepStrictEqual([fs.readFileSync(exe, 'utf8'), fs.existsSync(marker)], ['fake-exe', true])
         }
@@ -239,7 +253,7 @@ describe('api-installBudget', function() {
         let x = await run(fd, 60000, 'ensure')
         assert.ok(x.result, x.out)
         assert.strict.deepStrictEqual(x.result.code, 'OK', x.out)
-        assert.strict.deepStrictEqual(x.result.evs.filter((v) => v.startsWith('install-')), ['install-start:headless-shell', 'install-done:headless-shell'])
+        assert.strict.deepStrictEqual(splitEvs(x.result.evs), { seq: ['install-start:headless-shell', 'install-done:headless-shell'], downs: [] })
         assert.strict.deepStrictEqual(fs.existsSync(exe), true)
     })
 

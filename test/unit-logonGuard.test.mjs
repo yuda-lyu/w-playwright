@@ -3,6 +3,7 @@ import wpw from '../src/WPlaywright.mjs'
 import { isLogonGuardOn, isLocalAccount, checkLogonGuard, parseOutput, readBadPasswordAttempts, logonState, getWsfPath } from '../src/_logonGuard.mjs'
 import { getManagedShellPath } from '../src/_pw.mjs'
 import { withLogonLock } from '../src/_launchCore.mjs'
+import { withReal } from './tools/withReal.mjs'
 
 
 //unit-logonGuard: 執行期登入守門(主控裁示4: W_PLAYWRIGHT_LOGON_GUARD開啟時, 每次啟動非headless shell前讀BadPasswordAttempts, ≥1或讀不到即拒絕E_LOGON_GUARD)
@@ -68,7 +69,7 @@ describe('unit-logonGuard', function() {
         }
     })
 
-    it('接線: 兩入口於開啟時依種類讀取; 拒絕時替身0次並發logon-reject', async function() {
+    it('接線(無替身): 兩入口於開啟時依種類讀取; 拒絕時不呼叫BrowserType並發logon-reject', async function() {
         process.env.W_PLAYWRIGHT_LOGON_GUARD = '1'
         let reads = 0
         let bad = 1
@@ -77,21 +78,14 @@ describe('unit-logonGuard', function() {
             return { ok: true, bad, locked: false }
         }
         let calls = 0
-        let restore = wpw.setBrowserTypeForTest({
-            launch: async () => {
-                calls++
-                return 'b'
-            },
-            launchPersistentContext: async () => {
-                calls++
-                return 'c'
-            },
-        })
-        try {
+        await withReal((entry) => {
+            calls++
+            return entry === 'launch' ? 'b' : 'c'
+        }, async () => {
             //headless shell(預設無頭、未給通道; 或executablePath為Playwright受管之shell)不讀
-            assert.strict.deepStrictEqual(await wpw.launchChromium(), 'b')
+            assert.ok(await wpw.launchChromium() === 'b')
             assert.ok(getManagedShellPath().length > 0)
-            assert.strict.deepStrictEqual(await wpw.launchChromium({ executablePath: getManagedShellPath() }), 'b')
+            assert.ok(await wpw.launchChromium({ executablePath: getManagedShellPath() }) === 'b')
             assert.strict.deepStrictEqual(reads, 0)
             //非headless shell: chrome、msedge、chromium(有頭)、自訂執行檔(含檔名同為chrome-headless-shell之他檔) → 讀到1即拒絕
             let evs = []
@@ -113,15 +107,54 @@ describe('unit-logonGuard', function() {
             assert.strict.deepStrictEqual(evs[0].kind, 'chrome')
             //讀到0即放行
             bad = 0
-            assert.strict.deepStrictEqual(await wpw.launchChromium({ channel: 'chrome' }), 'b')
-            assert.strict.deepStrictEqual(await wpw.launchChromiumPersistent('', { channel: 'chrome' }), 'c')
+            assert.ok(await wpw.launchChromium({ channel: 'chrome' }) === 'b')
+            assert.ok(await wpw.launchChromiumPersistent('', { channel: 'chrome' }) === 'c')
+        })
+    })
+
+    it('有替身時不做前置檢查: 替身不呼叫next()者一律不讀; 呼叫next()者於真啟動前依合併後之種類讀取, next(o)者依o之種類; 拒絕時不呼叫真BrowserType並發logon-reject', async function() {
+        process.env.W_PLAYWRIGHT_LOGON_GUARD = '1'
+        let reads = 0
+        logonState.read = async () => {
+            reads++
+            return { ok: true, bad: 1, locked: false }
         }
-        finally {
-            restore()
+        let inner = []
+        let pushInner = (e) => inner.push([e.type, e.fn, e.kind])
+        //替身之作法 → [結果或錯誤碼, 讀取次數, 真啟動次數, 外層之事件, 內層之事件]; 外層皆為channel:'chrome'
+        let cases = {
+            '不呼叫next()': [() => 'fake', ['fake', 0, 0, ['launch-options'], []]],
+            'next()': [(next) => next(), ['E_LOGON_GUARD', 1, 0, ['launch-options', 'logon-reject'], []]],
+            'next(o)為headless shell': [(next) => next({ onTrace: pushInner }), ['real', 0, 1, ['launch-options'], [['launch-options', 'headless-shell']]]],
+            'next(o)為msedge': [(next) => next({ channel: 'msedge', onTrace: pushInner }), ['E_LOGON_GUARD', 1, 0, ['launch-options'], [['logon-reject', 'msedge']]]],
+        }
+        for (let [fn, call] of [['launchChromium', (o) => wpw.launchChromium(o)], ['launchChromiumPersistent', (o) => wpw.launchChromiumPersistent('', o)]]) {
+            for (let name of Object.keys(cases)) {
+                let [act, [exp, nRead, nReal, outerTypes, innerEvs]] = cases[name]
+                reads = 0
+                inner.length = 0
+                let outer = []
+                let real = 0
+                let restore = wpw.setBrowserTypeForTest({ launch: async (o, next) => act(next), launchPersistentContext: async (d, o, next) => act(next) })
+                let got
+                try {
+                    got = await withReal(() => {
+                        real++
+                        return 'real'
+                    }, () => call({ channel: 'chrome', onTrace: (e) => outer.push([e.type, e.fn, e.kind]) }))
+                }
+                catch (err) {
+                    got = err.code
+                }
+                finally {
+                    restore()
+                }
+                assert.strict.deepStrictEqual([got, reads, real, outer, inner], [exp, nRead, nReal, outerTypes.map((t) => [t, fn, 'chrome']), innerEvs.map(([t, k]) => [t, fn, k])], `${fn} ${name}`)
+            }
         }
     })
 
-    it('每次真啟動前重讀(替身之next()): 第一次讀0放行替身, next()時讀到1即E_LOGON_GUARD, 不呼叫真BrowserType', async function() {
+    it('每次真啟動前重讀(替身之next()): 第一次next()讀0放行, 第二次next()讀到1即E_LOGON_GUARD, 不再呼叫真BrowserType', async function() {
         process.env.W_PLAYWRIGHT_LOGON_GUARD = '1'
         let seq = [0, 1]
         let reads = 0
@@ -130,21 +163,25 @@ describe('unit-logonGuard', function() {
             reads++
             return { ok: true, bad: b, locked: false }
         }
-        let fakeCalls = 0
+        let firsts = []
+        let real = 0
         let restore = wpw.setBrowserTypeForTest({
             launch: async (o, next) => {
-                fakeCalls++
+                firsts.push(await next())
                 return next()
             },
         })
         try {
-            //安全: executablePath指向不存在之檔, 即使守門失效, Playwright亦於啟動前以缺檔失敗, 不起任何瀏覽器
-            await assert.rejects(wpw.launchChromium({ executablePath: 'C:\\nonexistent-wpw\\chrome.exe' }), (err) => err.code === 'E_LOGON_GUARD')
+            await withReal(() => {
+                real++
+                return 'real'
+            }, () => assert.rejects(wpw.launchChromium({ channel: 'chrome' }), (err) => err.code === 'E_LOGON_GUARD'))
         }
         finally {
             restore()
         }
-        assert.strict.deepStrictEqual(fakeCalls, 1)
+        assert.strict.deepStrictEqual(firsts, ['real'])
+        assert.strict.deepStrictEqual(real, 1)
         assert.strict.deepStrictEqual(reads, 2)
     })
 

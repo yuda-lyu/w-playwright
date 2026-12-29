@@ -9,7 +9,7 @@ import { KILL_WAIT_MAX } from './_install.mjs'
  * 單次安裝(autoInstall之整體, 或ensureChromium一次呼叫)之預算毫秒: 15分鐘
  *
  * 範圍: 同一次呼叫內之各安裝子行程(受管瀏覽器〔執行檔不在而再裝者亦同〕、Linux之系統相依)共用此上限, 逾時即結束該子行程樹並reject E_INSTALL(受管瀏覽器為'browser installation timed out', 系統相依為'system dependencies installation timed out');
- * 同一執行緒內共用之系統相依安裝, 各呼叫之上限各自計算, 最後一個等候者逾時才結束子行程樹; 一般使用者經sudo安裝者無權限結束apt-get, 逾時後它可能仍在背景完成;
+ * 共用之系統相依安裝(見ensureChromium), 各呼叫之上限各自計算, 最後一個等候者逾時才結束子行程樹; 一般使用者經sudo安裝者無權限結束apt-get, 逾時後它可能仍在背景完成;
  * 預設用於autoInstall(opt.installTimeout可改, 0表不限)與ensureChromium(opt.timeout可改, 0表不限)
  *
  * 取值推導(依下載檔之大小與Playwright安裝行為估算, 不以本機之下載時間為準):

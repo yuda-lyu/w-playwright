@@ -1,10 +1,14 @@
 import assert from 'assert'
+import cp from 'child_process'
+import { syncBuiltinESMExports } from 'module'
 import wpw from '../src/WPlaywright.mjs'
 import { defDisStr, defEnStr, findSwitches } from './tools/cmdline.mjs'
 import pwDefaults from '../src/pwDefaults.mjs'
 import { pwState } from '../src/_pw.mjs'
 import { cloneOpt, getOverride } from '../src/_launchCore.mjs'
+import { fakeSpawn } from './tools/fakeSpawn.mjs'
 import { muteSysLang } from './tools/sysLang.mjs'
+import { withReal } from './tools/withReal.mjs'
 
 
 //unit-setBrowserTypeForTest: 測試接縫之介面(F20)與兩入口之接線(替身收到合併後之選項)、錯誤契約(§2.3); 不啟動瀏覽器
@@ -13,6 +17,13 @@ import { muteSysLang } from './tools/sysLang.mjs'
 
 
 let GUARD = pwDefaults.guardFeatures[0]
+
+
+//launchBy, 依入口名呼叫
+let launchBy = (entry, opt) => entry === 'launch' ? wpw.launchChromium(opt) : wpw.launchChromiumPersistent('', opt)
+
+//mkFake, 兩入口共用同一函數(傳入next)之替身
+let mkFake = (f) => ({ launch: (o, next) => f(next), launchPersistentContext: (d, o, next) => f(next) })
 
 
 describe('unit-setBrowserTypeForTest', function() {
@@ -60,8 +71,8 @@ describe('unit-setBrowserTypeForTest', function() {
         })
         try {
             let opt = { args: ['--disable-features=Foo', '--lang=en-US'], autoInstall: false, debug: false, timeout: 99 }
-            assert.strict.deepStrictEqual(await wpw.launchChromium(opt), 'b')
-            assert.strict.deepStrictEqual(await wpw.launchChromiumPersistent('', opt), 'c')
+            assert.ok(await wpw.launchChromium(opt) === 'b')
+            assert.ok(await wpw.launchChromiumPersistent('', opt) === 'c')
         }
         finally {
             restore()
@@ -82,11 +93,11 @@ describe('unit-setBrowserTypeForTest', function() {
     it('還原函數恢復呼叫前之狀態(巢狀), 重複呼叫無作用', async function() {
         let r1 = wpw.setBrowserTypeForTest({ launch: async () => 'one' })
         let r2 = wpw.setBrowserTypeForTest({ launch: async () => 'two' })
-        assert.strict.deepStrictEqual(await wpw.launchChromium(), 'two')
+        assert.ok(await wpw.launchChromium() === 'two')
         r2()
-        assert.strict.deepStrictEqual(await wpw.launchChromium(), 'one')
+        assert.ok(await wpw.launchChromium() === 'one')
         r2()
-        assert.strict.deepStrictEqual(await wpw.launchChromium(), 'one')
+        assert.ok(await wpw.launchChromium() === 'one')
         r1()
     })
 
@@ -95,7 +106,7 @@ describe('unit-setBrowserTypeForTest', function() {
         let restore = wpw.setBrowserTypeForTest(fake)
         try {
             fake.launch = async () => 'changed'
-            assert.strict.deepStrictEqual(await wpw.launchChromium(), 'orig')
+            assert.ok(await wpw.launchChromium() === 'orig')
         }
         finally {
             restore()
@@ -190,6 +201,81 @@ describe('unit-setBrowserTypeForTest', function() {
         assert.strict.deepStrictEqual(calls, 1)
     })
 
+    it('替身之next()、next(o)真啟動時缺檔、缺系統相依亦不安裝(autoInstall、installDeps不論由外層或next(o)給): 安裝子行程0個、真啟動1次; 對照: 無替身者起1個', async function() {
+        let missing = 'Executable doesn\'t exist at C:\\x\\chrome-headless-shell.exe'
+        let noLib = 'browserType.launch: Target page, context or browser has been closed\nCall log:\n  - [pid=7][err] /x/chrome-headless-shell: error while loading shared libraries: libnss3.so: cannot open shared object file: No such file or directory\n  - [pid=7] <process did exit: exitCode=127, signal=null>'
+        let kinds = [
+            { opt: { autoInstall: true }, msg: missing, platform: process.platform, code: 'E_BROWSER_MISSING', args: ['install', '--no-remove', '--only-shell', 'chromium'] },
+            { opt: { installDeps: true }, msg: noLib, platform: 'linux', code: 'E_LAUNCH', args: ['install-deps', 'chromium'] },
+        ]
+        let hows = {
+            'next()': (opt) => mkFake((next) => next()),
+            'next(o)': (opt) => mkFake((next) => next({ ...opt })),
+            '無替身': null,
+        }
+        let desc = Object.getOwnPropertyDescriptor(process, 'platform')
+        let saveSpawn = cp.spawn
+        let rs = []
+        let exps = []
+        try {
+            for (let { opt, msg, platform, code, args } of kinds) {
+                for (let how of Object.keys(hows)) {
+                    for (let entry of ['launch', 'persistent']) {
+                        let name = `${Object.keys(opt)[0]} ${how} ${entry}`
+                        let { sp, calls } = fakeSpawn([{ code: 1 }])
+                        cp.spawn = sp
+                        syncBuiltinESMExports()
+                        Object.defineProperty(process, 'platform', { ...desc, value: platform })
+                        let nReal = 0
+                        let restore = hows[how] ? wpw.setBrowserTypeForTest(hows[how](opt)) : () => {}
+                        let got = ''
+                        try {
+                            await withReal(async () => {
+                                nReal++
+                                throw new Error(msg)
+                            }, () => launchBy(entry, opt))
+                        }
+                        catch (err) {
+                            got = err.code
+                        }
+                        finally {
+                            restore()
+                            Object.defineProperty(process, 'platform', desc)
+                        }
+                        rs.push([name, got, nReal, calls.map((c) => c.args.slice(1))])
+                        exps.push(hows[how] ? [name, code, 1, []] : [name, 'E_INSTALL', 1, [args]])
+                    }
+                }
+            }
+        }
+        finally {
+            cp.spawn = saveSpawn
+            syncBuiltinESMExports()
+        }
+        assert.strict.deepStrictEqual(rs.length, 12)
+        assert.strict.deepStrictEqual(rs, exps)
+    })
+
+    it('替身於呼叫當下取得(與鉤子同): 呼叫後還原、更換或新設替身, 皆不影響已開始之啟動', async function() {
+        for (let entry of ['launch', 'persistent']) {
+            let r = await withReal(async () => 'real', async () => {
+                let r1 = wpw.setBrowserTypeForTest(mkFake(async () => 'fake1'))
+                let p1 = launchBy(entry)
+                r1()
+                let p2 = launchBy(entry)
+                let r2 = wpw.setBrowserTypeForTest(mkFake(async () => 'fake2'))
+                let p3 = launchBy(entry)
+                try {
+                    return await Promise.all([p1, p2, p3])
+                }
+                finally {
+                    r2()
+                }
+            })
+            assert.strict.deepStrictEqual(r, ['fake1', 'real', 'fake2'], entry)
+        }
+    })
+
     it('替身之方法以原fake物件為this呼叫', async function() {
         let fake = {
             calls: [],
@@ -200,7 +286,7 @@ describe('unit-setBrowserTypeForTest', function() {
         }
         let restore = wpw.setBrowserTypeForTest(fake)
         try {
-            assert.strict.deepStrictEqual(await wpw.launchChromium(), 'self')
+            assert.ok(await wpw.launchChromium() === 'self')
         }
         finally {
             restore()
@@ -212,12 +298,12 @@ describe('unit-setBrowserTypeForTest', function() {
         let r1 = wpw.setBrowserTypeForTest({ launch: async () => 'one' })
         let r2 = wpw.setBrowserTypeForTest({ launch: async () => 'two' })
         r1()
-        assert.strict.deepStrictEqual(await wpw.launchChromium(), 'two')
+        assert.ok(await wpw.launchChromium() === 'two')
         r2()
         //全部還原後無替身(回到真BrowserType)
         assert.strict.deepStrictEqual(getOverride(), null)
         let r3 = wpw.setBrowserTypeForTest({ launch: async () => 'three' })
-        assert.strict.deepStrictEqual(await wpw.launchChromium(), 'three')
+        assert.ok(await wpw.launchChromium() === 'three')
         r3()
     })
 
@@ -231,7 +317,7 @@ describe('unit-setBrowserTypeForTest', function() {
         }
         let restore = wpw.setBrowserTypeForTest(fake)
         try {
-            assert.strict.deepStrictEqual(await wpw.launchChromium(), 'once')
+            assert.ok(await wpw.launchChromium() === 'once')
         }
         finally {
             restore()
@@ -392,7 +478,29 @@ describe('unit-setBrowserTypeForTest', function() {
         }
         assert.strict.deepStrictEqual(evs.length, 1)
         assert.strict.deepStrictEqual(Object.isFrozen(evs[0]), true)
-        assert.strict.deepStrictEqual({ ...evs[0] }, { type: 'launch-options', fn: 'launchChromium', nArgs: 2, nDisable: pwDefaults.disableFeatures.length + 1, nEnable: -1, tableMatch: true, kind: 'headless-shell' })
+        assert.strict.deepStrictEqual({ ...evs[0] }, { type: 'launch-options', fn: 'launchChromium', nArgs: 2, nDisable: pwDefaults.disableFeatures.length + 1, nEnable: -1, tableMatch: true, kind: 'headless-shell', autoInstall: false, installDeps: false })
+    })
+
+    it('onTrace: launch-options事件載明檢測後之autoInstall、installDeps(兩者不轉傳給替身, 使用端之接線測試由此核對); 無效值為預設之false', async function() {
+        let cases = [
+            [{ autoInstall: true }, [true, false]],
+            [{ installDeps: true }, [false, true]],
+            [{ autoInstall: true, installDeps: true }, [true, true]],
+            [{ autoInstall: 'true', installDeps: 1 }, [false, false]],
+        ]
+        let restore = wpw.setBrowserTypeForTest(mkFake(async () => 'b'))
+        try {
+            for (let entry of ['launch', 'persistent']) {
+                for (let [opt, exp] of cases) {
+                    let evs = []
+                    await launchBy(entry, { ...opt, onTrace: (e) => evs.push(e) })
+                    assert.strict.deepStrictEqual(evs.map((e) => [e.type, e.autoInstall, e.installDeps]), [['launch-options', ...exp]], entry + JSON.stringify(opt))
+                }
+            }
+        }
+        finally {
+            restore()
+        }
     })
 
 })

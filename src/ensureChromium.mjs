@@ -43,16 +43,16 @@ async function ensureChromiumCore(opt, deps = {}) {
  * 整體有時限: 預設INSTALL_BUDGET_MS(15分鐘; 見主檔之同名常數與其推導), 自呼叫時起算, 受管瀏覽器(含再裝)與Linux系統相依之各子行程共用此上限;
  * 多個行程同時安裝時, 後到者等候Playwright安裝目錄鎖之時間亦在此上限內(該鎖之等候發生於子行程內)
  *
- * 系統相依之安裝於同一執行緒內共用一次進行中者(含啟動時所觸發者; 時限各自計算); 跨執行緒(worker_threads)、跨行程不協調: 後到者之apt-get update可使先到者之安裝失敗, 可能全部失敗, 故多個執行緒或行程並行前先執行一次本函數並等其完成;
+ * 系統相依之安裝於同一執行緒之同一份套件內共用一次進行中者(含啟動時所觸發者; 時限各自計算); 跨執行緒(worker_threads)、跨行程、依賴樹內之多份本套件間不協調: 後到者之apt-get update可使先到者之安裝失敗, 可能全部失敗, 故多個執行緒或行程並行前先執行一次本函數並等其完成;
  * 一般使用者經sudo安裝者, 逾時後apt-get可能仍在背景完成(無權限結束以root執行者), 其未結束前再次安裝會互相干擾, 兩者皆可能失敗, 請等其結束再試; root安裝者於dpkg階段逾時, 須先執行dpkg --configure -a才能再安裝(本套件不代為執行)
  *
  * @param {Object} [opt={}] 輸入設定物件(一般物件; 其他型別視為未給)
  * @param {String} [opt.kind='headless-shell'] 輸入種類(列舉字串: 'headless-shell'為無頭預設所用、'chromium'為有頭或channel:'chromium'所用之完整Chromium), 無效時用預設
  * @param {Boolean} [opt.installDeps=false] 輸入是否另安裝Linux系統相依(布林; install-deps, 以apt-get安裝, 須為root或可免密碼使用sudo; 失敗之原因由funLog之'install-output'得知; 非Linux不執行), 無效時用預設false
- * @param {Number|String} [opt.timeout=900000] 輸入整體逾時毫秒(有效數字, 0~2147483647, 數字字串轉值後使用; 0表不限, 須明確給0才不限: 負之字串如'-0'、過小而轉值後為0之字串如'1e-999'皆無效), 逾時即結束安裝子行程樹並reject, 無效時用預設(INSTALL_BUDGET_MS, 15分鐘)
+ * @param {Number|String} [opt.timeout=900000] 輸入整體逾時毫秒(有效數字, 0~2147483647, 數字字串轉值後使用; 0表不限, 須明確給0才不限: 負者(含-0與字串'-0')、過小而轉值後為0之字串如'1e-999'皆無效), 逾時即結束安裝子行程樹並reject, 無效時用預設(INSTALL_BUDGET_MS, 15分鐘)
  * @param {Boolean} [opt.debug=false] 輸入是否提示非預期之輸入(布林)
  * @param {Function} [opt.funLog] 輸入診斷出口函數(label, safe, detail): 'warn'、'install-output'(子行程輸出)、'install-error'(無法啟動安裝, 或標記檔刪不掉之原錯誤)
- * @param {Function} [opt.onTrace] 輸入觀察回調, 事件{ type }: 'install-start'、'install-join'(加入同一執行緒內進行中之系統相依安裝, 取代install-start)、'install-done'、'install-fail'(皆帶kind; fail另帶exitCode: 逾時、無法啟動、由訊號結束者為-1, 安裝完成而執行檔不在者為0, 其後再裝者另有一次'install-start', 執行檔於其間已由他行程裝好者則無後續事件而成功)
+ * @param {Function} [opt.onTrace] 輸入觀察回調, 事件{ type }: 'install-start'、'install-join'(加入進行中之系統相依安裝, 取代install-start)、'install-download'(開始下載一個項目, 另帶name與revision; 重試各一件; 環境變數npm_config_loglevel為silent、error、warn時無此事件)、'install-done'、'install-fail'(皆帶kind; fail另帶exitCode: 逾時、無法啟動、由訊號結束者為-1, 安裝完成而執行檔不在者為0, 其後再裝者另有一次'install-start', 執行檔於其間已由他行程裝好者則無後續事件而成功)
  * @returns {Promise} 回傳Promise, resolve回傳{ kind }, reject回傳code為E_INSTALL之Error(固定詞彙, 不附子行程輸出; 依種類以'browser installation'或'system dependencies installation'起, 分辨無法啟動、以離開碼失敗〔受管瀏覽器於輸出確為下載失敗時載明〕、由訊號結束、逾時、完成而執行檔不在; 全文見README)
  * @example
  *

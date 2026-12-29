@@ -129,10 +129,14 @@ let reDownload = /\b(?:ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ECONNRESET|ETIMEDOUT)\b|
 //reFsErr, Node之檔案系統錯誤(「代碼: 說明, 系統呼叫」, 如磁碟已滿、無寫入權限): 解壓、寫檔失敗時CLI亦印「Failed to download 」, 其原因不是下載; 網路錯誤無此格式
 let reFsErr = /\bE[A-Z0-9]+: [^\n]+, [a-z]+/
 
+//reDownloadItem, Playwright每次開始下載一個項目(重試亦然)印於標準輸出之列「Downloading <標題> (playwright <名稱> v<修訂號>) from <網址>」; 只取名稱與修訂號, 不取網址(下載來源可由環境變數自訂).
+//環境變數npm_config_loglevel為silent、error、warn時Playwright不印此列
+let reDownloadItem = /^Downloading .* \(playwright ([a-z0-9-]+) v(\d+)\)/
+
 //MSG_MISSING, 安裝以離開碼0結束而執行檔不在之錯誤訊息
 let MSG_MISSING = 'browser installation finished but the browser executable is missing (the INSTALLATION_COMPLETE marker exists)'
 
-//depsJob, 本執行緒進行中之系統相依安裝(null表無; 模組層變數, worker_threads之各執行緒各有一份); 兩個apt-get會互相破壞(後到者之apt-get update可使先到者之安裝失敗), 故同一執行緒內共用一次
+//depsJob, 進行中之系統相依安裝(null表無; 模組層變數, worker_threads之各執行緒、依賴樹內之各份套件各有一份); 兩個apt-get會互相破壞(後到者之apt-get update可使先到者之安裝失敗), 故同一執行緒之同一份套件內共用一次
 let depsJob = null
 
 
@@ -259,7 +263,7 @@ function getExitMsg(kind, exitCode, texts = [], signal = null) {
 /**
  * 建立一件安裝工作(一個安裝子行程, 由start起)
  *
- * waiters為等候者, 各為{ st, finish(msg, exitCode) }(msg為null表成功); 子行程之輸出交每一等候者之funLog, 結束時逐一通知仍在等候者
+ * waiters為等候者, 各為{ st, finish(msg, exitCode) }(msg為null表成功); 子行程之輸出交每一等候者之funLog, 其內每開始下載一個項目另發'install-download'予每一等候者之onTrace, 結束時逐一通知仍在等候者
  *
  * @param {String} kind 輸入種類('headless-shell'、'chromium'、'deps')
  * @param {Object} deps 內部: 測試注入, 同runInstall
@@ -325,6 +329,25 @@ function createJob(kind, deps) {
         //texts, 標準輸出與標準錯誤之前段(系統相依)或尾段(受管瀏覽器), 各自累積(兩者交錯到達, 合併會切斷訊息)
         let texts = ['', '']
         let cut = (v) => kind === 'deps' ? v.slice(0, HEAD_MAX) : v.slice(-TAIL_MAX)
+
+        //traceDownload, 逐列認出開始下載之項目並發事件; line為標準輸出尚未換行之末列(輸出可於任一處分段到達; 只須看列首, 故只留前段)
+        let line = ''
+        let traceDownload = (t) => {
+            let lines = (line + t).split('\n')
+            line = lines.pop().slice(0, HEAD_MAX)
+            for (let v of lines) {
+                let m = v.match(reDownloadItem)
+                if (m === null) {
+                    continue
+                }
+                for (let w of [...waiters]) {
+                    if (w.st.onTrace) {
+                        callTrace(w.st.onTrace, { type: 'install-download', kind, name: m[1], revision: m[2] })
+                    }
+                }
+            }
+        }
+
         let streams = [cp.stdout, cp.stderr]
         streams.forEach((s, i) => {
             if (!s || typeof s.on !== 'function') {
@@ -335,6 +358,9 @@ function createJob(kind, deps) {
                 texts[i] = cut(texts[i] + t)
                 for (let w of [...waiters]) {
                     callFunLog(w.st.funLog, 'install-output', Object.freeze({ kind }), t)
+                }
+                if (i === 0) {
+                    traceDownload(t)
                 }
             })
         })
@@ -364,7 +390,7 @@ function createJob(kind, deps) {
 
 
 /**
- * 執行一個安裝子行程(或加入同一執行緒內進行中之系統相依安裝)並等其結束
+ * 執行一個安裝子行程(或加入進行中之系統相依安裝, 見depsJob)並等其結束
  *
  * 時限自呼叫時起算, 含觀察回調所花之時間; 逾時而無其他等候者時, 於結束子行程樹之後才完成
  *
@@ -420,7 +446,7 @@ function runOnce(kind, st, timeout, deps) {
  *
  * 受管瀏覽器: 安裝以離開碼0結束而執行檔不在者(瀏覽器資料夾之標記檔在而執行檔被刪、離線複製漏檔, Playwright因標記而略過下載), 刪除標記檔後於剩餘時限內再執行一次同樣之安裝, 仍不在即失敗(見clearMarker);
  * 每一次安裝皆有自己之'install-start'與'install-done'或'install-fail'(執行檔不在者exitCode為0); 刪除前執行檔已由他者裝好者即為成功, 不再安裝, 亦無其後之事件;
- * 系統相依(kind為'deps')於同一執行緒內共用一次進行中之安裝: 後到者不另起子行程, 等同一件完成而得同一結果(事件為'install-join'而非'install-start'); 完成後之新呼叫另起新的一次;
+ * 系統相依(kind為'deps')於同一執行緒之同一份套件內共用一次進行中之安裝: 後到者不另起子行程, 等同一件完成而得同一結果(事件為'install-join'而非'install-start'); 完成後之新呼叫另起新的一次;
  * 時限各自計算: 先逾時者只有自己reject, 最後一個等候者逾時才結束子行程樹. 跨執行緒(worker_threads)、跨行程不協調
  *
  * @param {String} kind 輸入種類('headless-shell'、'chromium'、'deps')

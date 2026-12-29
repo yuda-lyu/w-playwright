@@ -1,6 +1,7 @@
 import assert from 'assert'
 import pwDefaults from '../src/pwDefaults.mjs'
 import wpw from '../src/WPlaywright.mjs'
+import { chromium } from '../src/_pw.mjs'
 import { parseLaunchOpt, mergeParsed, fallbackOptions } from '../src/getChromiumLaunchOptions.mjs'
 import { defDisStr, defEnStr, simulatePwCmdline, findSwitches, effectiveFeatures, guardEffective } from './tools/cmdline.mjs'
 import { muteSysLang } from './tools/sysLang.mjs'
@@ -319,6 +320,43 @@ describe('unit-mergeFeatures', function() {
         //模擬playwright-core用戶端之{ ...this._playwright._defaultLaunchOptions, ...options }(coreBundle.js:64822)
         let merged = { ...{ channel: 'chrome', executablePath: 'C:\\x\\chrome.exe', headless: false }, ...out }
         assert.strict.deepStrictEqual([merged.channel, merged.executablePath, merged.headless], [undefined, undefined, true])
+    })
+
+    it('Playwright全域預設啟動選項之ignoreAllDefaultArgs等被移除之鍵不生效: 兩入口交給伺服端之參數(Playwright用戶端合併後, 以替身擷取, 不起瀏覽器)與未設全域預設時相同', async function() {
+        //Playwright用戶端以合併後之ignoreDefaultArgs是否為陣列重算ignoreAllDefaultArgs, 不採用該鍵本身; 本套件之ignoreDefaultArgs恆為陣列, 故恆得false. 升版後改變者本案轉紅
+        let conn = chromium._connection
+        let pw = chromium._playwright
+        let send = conn.sendMessageToServer
+        let save = pw._defaultLaunchOptions
+        let got = null
+        let capture = async (glob, call) => {
+            got = null
+            pw._defaultLaunchOptions = glob
+            await assert.rejects(call())
+            assert.ok(got !== null, '未擷取到參數')
+            return got
+        }
+        conn.sendMessageToServer = async (obj, method, params) => {
+            got = { method, params }
+            throw new Error('captured')
+        }
+        let glob = { ignoreAllDefaultArgs: true, ignoreDefaultArgs: true, args: ['--global'], channel: 'chrome', executablePath: 'C:\\x\\chrome.exe', headless: false, __testHookSeleniumRemoteURL: 'http://127.0.0.1:1' }
+        try {
+            for (let call of [() => wpw.launchChromium(), () => wpw.launchChromiumPersistent('')]) {
+                let a = await capture(undefined, call)
+                let b = await capture(glob, call)
+                assert.strict.deepStrictEqual(a.params.ignoreAllDefaultArgs, false, a.method)
+                assert.strict.deepStrictEqual(a.params.ignoreDefaultArgs, [defDisStr()], a.method)
+                assert.strict.deepStrictEqual(JSON.stringify(b), JSON.stringify(a), a.method)
+            }
+            //對照: 直接呼叫playwright-core者受全域預設影響(全域預設確已生效、擷取確有鑑別力)
+            let c = await capture(glob, () => chromium.launch())
+            assert.strict.deepStrictEqual([c.params.ignoreAllDefaultArgs, c.params.channel], [true, 'chrome'])
+        }
+        finally {
+            conn.sendMessageToServer = send
+            pw._defaultLaunchOptions = save
+        }
     })
 
     it('fallbackOptions(合併內部缺陷時之保底): 恰一串含守門、ignore預設串、不含呼叫端之任何輸入', function() {

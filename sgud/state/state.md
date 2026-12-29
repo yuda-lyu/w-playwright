@@ -2,9 +2,9 @@
 
 本檔記載當前已開發功能之最新狀態(只記現況、不寫過程;過程見 `sgud/exp/experience.md`).藍圖見 `sgud/rule/rulebook.md`.
 
-- 最近更新:2026-12-26(受管瀏覽器裝完後核對執行檔,不在者刪除其標記檔後於剩餘時限內再裝一次,仍不在即 `E_INSTALL`,多個行程同時遇到者只下載一次;安裝之失敗訊息分辨無法啟動、下載失敗、由訊號結束;安裝之時限自呼叫時起算;`taskkill` 逾等待上限者不再等候;時間之數字字串只有明給 0 才不限;缺系統相依之判定依列首分辨命令列、瀏覽器輸出與 Playwright 之診斷;缺權限之原文增列 sudo 1.8 與 BusyBox 之 su:R-PW-INSTALL 01～05、R-PW-DEPS、R-PW-BUDGET 05、R-PW-OPT).前一項為 2026-12-25(Linux 啟動時給 `installDeps: true` 而缺系統相依者,真的安裝一次再啟動一次,同一執行緒內共用一次進行中之安裝,安裝之子行程固定 `LC_ALL=C` 並依其輸出分辨缺權限與其他原因,逾時之訊息分辨瀏覽器與系統相依,逾時後不再等候結束不了之子行程,R-PW-DEPS;R-PW-ONLY 允許清單增列 wsemi 之測試工具;同日稍早為排程第 1565 項:`playwright-core` 升至 1.66.1;內附表 disable 增 1 項,瀏覽器 revision 1260),再前為 2026-12-11(第 1041 項:升至 1.65.2),再前為 2026-11-26(排程第 636 項:新增可疊放之啟動後鉤子 `onBrowserCreated`〔R-PW-HOOK〕、安裝整體上限與常數 `INSTALL_BUDGET_MS`／`LAUNCH_HOOK_TIMEOUT_MS`〔R-PW-BUDGET〕;前一項為第 585 項:啟動預設帶 `--lang=<主機系統語系>`,R-PW-LANG;再前為第 440 項:`playwright-core` 升至 1.65.1).版本以 `package.json` 為準;發布與 `dist` 由發布流程產製.本輪未改 `package.json` 版本(發布由主控);使用端取得本項須待發布與升版.
-- 最近一次驗證(2026-12-26,以最後內容逐檔單跑,皆 0 failing、0 pending):`unit-ensureChromium` 54、`unit-installBudget` 14(此二檔另以空的 `PLAYWRIGHT_BROWSERS_PATH` 各跑一次,結果相同)、`unit-opt` 22、`unit-pkg` 6、`unit-env` 14、`unit-setBrowserTypeForTest` 17、`unit-logonGuard` 10、`unit-onBrowserCreated` 13、`unit-findSystemChrome` 7、`api-installBudget` 13、`api-onBrowserCreated` 5、`api-autoInstall`(真下載)5 passing;eslint 0 錯誤,private-guard CLEAN.**未跑**:全套、`api-pwDrift`、`api-lang`、`api-realChromeGuard`、`unit-mergeFeatures`、`unit-lang`、Linux 容器;`dist` 未重建.
-- 最近一次全套(2026-12-26,1.66.1):本庫根 `npm test` 319 passing、0 failing、0 pending(含 `api-autoInstall` 之真下載案、`api-realChromeGuard` 之真 Chrome 案與 `api-pwDrift`).前一次(2026-12-25)為 281 passing;排除該 4 案之全套:`npm pack` 解開之目錄 277 passing,本庫根另跑 4 次,2 次 277 passing,2 次各 9 failing〔皆為等候逾時:當時本機關閉瀏覽器每次需數秒至三十餘秒,新舊版皆然,見經驗檔一之六之 7〕;三通道守門實證與啟動語系見下;eslint 0 問題,private-guard CLEAN.改表前 `api-pwDrift` 與 `unit-pkg` 如流程所定轉紅(11 failing).其後之 R-PW-DEPS 一輪(同日):單元測試 `unit-ensureChromium` 41、`unit-installBudget` 13、`unit-pkg` 6、`unit-env` 14、`unit-setBrowserTypeForTest` 17、`unit-logonGuard` 10、`unit-onBrowserCreated` 13、`unit-opt` 22 passing,`api-installBudget` 6、`api-onBrowserCreated` 5 passing,皆 0 failing、0 pending(`unit-ensureChromium`、`unit-installBudget`、`unit-pkg`、`unit-env`、`api-installBudget` 為最後內容所跑;其餘五檔為加入 `LC_ALL` 與逾時訊息之分辨之前所跑);`api-pwDrift`(為加入 R-PW-DEPS 06～10 之前所跑)於本機滿載時 1 passing、8 failing(探測子行程逾其 540 秒時限而被結束,無結果可比),同一內容之副本只放寬時限再跑為 9 passing(5 分鐘);Linux 容器實證見下;該輪未重跑全套,`api-autoInstall`、`api-lang`、`api-realChromeGuard` 亦未跑.
+- 最近一輪(wp1890,2026-12-29,晚於 1.0.19):有替身時一律不安裝、登入守門改於真啟動前檢查、替身於呼叫當下取得(R-PW-SEAM、R-PW-ORDER、R-PW-LOGON);`installTimeout` 與 `ensureChromium` 之 `timeout` 為 `-0` 者無效;他領域之一般物件照收為 `opt`,不可用之 `opt` 有提示(R-PW-OPT);缺系統相依之判定改為線性耗時(R-PW-DEPS 03);`onTrace` 之 `launch-options` 增兩欄、新增 `install-download`(R-PW-TRACE);README 增〈Breaking changes〉.
+- 該輪之驗證:全套除 `api-autoInstall` 外 324 passing、0 failing、1 pending(真 Chrome 案);`api-autoInstall` 只跑不下載之一案(1 passing).**未驗**:該檔真下載之 4 案(其事件序列之比對已改為濾除 `install-download`,尚未實跑)與 `api-realChromeGuard` 之真 Chrome 案,下次可下載、可起真 Chrome 時補跑.機械變異 182 項:判殺 173、補案或重跑後轉殺 4、等價 5.
+- 更早各輪之更新、驗證與全套紀錄見 `state_rounds_20261229.md`(前一次全套:2026-12-26,319 passing、0 failing、0 pending,含真下載與真 Chrome 案).版本以 `package.json` 為準;發布與 `dist` 由發布流程產製.
 - 依賴:`playwright-core` 精確 `1.66.1`(內建 Chromium 161.0.8219.4、revision 1260;Windows 佔用:headless shell 約 323.5 MiB、完整 Chromium 約 687.1 MiB,1.65.2 時為 296.1、451.9 MiB);dev `w-package-tools`.不依 wsemi.
 
 ## 功能與帳本條目
@@ -15,14 +15,14 @@
 | 啟動語系預設(未給 `--lang` 時補主機系統語系;`opt.lang` 指定或 `false` 關閉;呼叫端 `args` 優先;`getPlaywrightInfo().systemLang`) | R-PW-LANG 01～09 | 完成(headless shell revision 1255、1260 實測;真 Chrome／Edge／完整 Chromium、有頭、非 Windows 未驗) | `unit-lang`、`api-lang`、`api-pwDrift` |
 | 內附表與版本比對 | R-PW-TABLE | 完成(1.66.1;表之變更見帳本) | `api-pwDrift`、`unit-env`、`unit-pkg` |
 | 環境拒絕(PWDEBUG、SELENIUM_REMOTE_URL) | R-PW-ENV | 完成 | `unit-env` |
-| 兩入口同一順序 | R-PW-ORDER | 完成 | `unit-env`、`unit-logonGuard` |
+| 兩入口同一順序(有替身時登入守門移至真啟動前) | R-PW-ORDER | 完成 | `unit-env`、`unit-logonGuard` |
 | 輸入檢測 | R-PW-OPT | 完成 | `unit-opt` |
 | 錯誤契約 | R-PW-ERR | 完成 | `unit-setBrowserTypeForTest`、`unit-ensureChromium`、`unit-env` |
-| onTrace／funLog | R-PW-TRACE | 完成 | 各 unit |
+| onTrace／funLog(`launch-options` 帶 `autoInstall`、`installDeps`;`install-download` 載明所下載之名稱與修訂號) | R-PW-TRACE | 完成(`install-download` 以真安裝程式對本機替身主機驗過) | 各 unit、`api-installBudget` |
 | 受管瀏覽器之取得(裝完核對執行檔,不在者刪除標記檔後再裝一次;失敗訊息分種類;同時需要者不共用,由 Playwright 之安裝目錄鎖協調) | R-PW-INSTALL 01～05 | 完成(再裝以真下載驗至啟動成功;多行程之協調以真 CLI 與本機下載主機替身驗;變異 F01～F09、G01～G05、N01～N18 皆轉紅) | `unit-ensureChromium`、`unit-installBudget`、`api-installBudget`、`api-autoInstall` |
-| 啟動時安裝 Linux 系統相依(`installDeps: true`;缺動態函式庫者安裝一次再啟動一次;同一執行緒內共用一次進行中之安裝;無權限者 `E_INSTALL` 並載明〔與主機語系無關〕,其他原因指向 `funLog`;逾時之訊息為 `system dependencies installation timed out`,逾時後呼叫端行程可結束;安裝結束後不留計時器) | R-PW-DEPS 01～10 | 完成(Debian 12 x64 容器實證,見下表;變異 D01～D43 皆轉紅,2026-12-26 改寫判定與安裝流程後重跑落在改寫處者與增補者,皆轉紅;該次改動後未再跑容器) | `unit-ensureChromium`、`test/tools/linuxDepsProbe.mjs`(一次性) |
+| 啟動時安裝 Linux 系統相依(`installDeps: true`;缺動態函式庫者安裝一次再啟動一次;同一執行緒之同一份套件內共用一次進行中之安裝;無權限者 `E_INSTALL` 並載明〔與主機語系無關〕,其他原因指向 `funLog`;逾時之訊息為 `system dependencies installation timed out`,逾時後呼叫端行程可結束;安裝結束後不留計時器) | R-PW-DEPS 01～10 | 完成(Debian 12 x64 容器實證,見下表;變異 D01～D43 皆轉紅,2026-12-26 改寫判定與安裝流程後重跑落在改寫處者與增補者,皆轉紅;該次改動後未再跑容器) | `unit-ensureChromium`、`test/tools/linuxDepsProbe.mjs`(一次性) |
 | 執行期登入守門 | R-PW-LOGON | 完成 | `unit-logonGuard`、`api-realChromeGuard`(子行程開啟) |
-| 測試接縫(替換,非疊放) | R-PW-SEAM | 完成 | `unit-setBrowserTypeForTest`、`api-pwDrift` |
+| 測試接縫(替換,非疊放;替身與其 `next()`、`next(o)` 皆不安裝;呼叫當下取得) | R-PW-SEAM | 完成 | `unit-setBrowserTypeForTest`、`api-pwDrift` |
 | 啟動後鉤子 `onBrowserCreated`(可疊放;兩入口×真／替身 4 條路徑單一包裝 `withHooks`;與 `setBrowserTypeForTest` 正交;失敗先關閉再 `E_LAUNCH_HOOK`;`onTrace` 增 `browser-hook`／`browser-hook-failed`) | R-PW-HOOK 01～10 | 完成(真 headless shell 驗證;變異 H01～H18 皆轉紅;**使用端尚未改用**,由主控另派) | `unit-onBrowserCreated`、`api-onBrowserCreated` |
 | 安裝預算(`INSTALL_BUDGET_MS`＝15 分鐘為 `autoInstall`／`ensureChromium` 之實際預設上限;`opt.installTimeout`;各安裝子行程共用;並行之等候計入;`LAUNCH_HOOK_TIMEOUT_MS`＝1150000) | R-PW-BUDGET 01～07 | 完成(假時鐘驗恰於預算逾時;真安裝子行程以「持有中之鎖」驗上限、不下載;變異 B01～B14 與備援 B01b、B13 皆轉紅) | `unit-installBudget`、`api-installBudget` |
 | 子行程隱藏視窗 | R-PW-HIDE | 完成(3 處) | `unit-pkg` |
@@ -70,8 +70,9 @@
 - 遷移輪(各使用端改依本套件、移除 w-package-tools-e2e 之 `launchChromium`)未做,依設計 §5、§6 由主控派 M1～M6.
 - 有頭之守門效果未實測(主機不得開可見視窗);首次證據由使用端遷移後之首次全套於守門下取得.
 - 下次 Playwright 升版依 R-PW-TABLE 之流程與〈升版核對清單〉(release notes 不載啟動開關之變動;1.65.1 之 legacy 語意變動即由 `api-pwDrift` 之隔離行程案抓到).
-- 啟動時安裝 Linux 系統相依:跨執行緒(`worker_threads`)、跨行程不協調,同時或先後需要安裝時互相干擾:後到者之 `apt-get update` 可使先到者之安裝失敗,可能全部失敗;多個執行緒或行程並行前,先執行一次 `ensureChromium({ installDeps: true })` 並等其完成(README 已載明).一般使用者經 sudo 安裝而逾時者,`apt-get` 可能仍在背景完成,其未結束前再次安裝會互相干擾,須等其結束再試;root 安裝者於 `dpkg` 階段逾時,須先 `dpkg --configure -a` 才能再安裝(本套件不代為執行).Playwright 自身之相依檢查於 1.66.0 起移除,1.63.0～1.65.2(1.60.0～1.62.0 之 x64 亦同)亦不作用,1.62.0(含)以前之 Linux arm64 有效(已抽 1.60.0、1.61.1、1.62.0;見帳本 R-PW-TABLE 變更紀錄),故判定不依賴之.arm64 與其他發行版未驗.
+- 啟動時安裝 Linux 系統相依:跨執行緒(`worker_threads`)、跨行程、依賴樹內多份本套件之間不協調,同時或先後需要安裝時互相干擾:後到者之 `apt-get update` 可使先到者之安裝失敗,可能全部失敗;多個執行緒或行程並行前,先執行一次 `ensureChromium({ installDeps: true })` 並等其完成(README 已載明).一般使用者經 sudo 安裝而逾時者,`apt-get` 可能仍在背景完成,其未結束前再次安裝會互相干擾,須等其結束再試;root 安裝者於 `dpkg` 階段逾時,須先 `dpkg --configure -a` 才能再安裝(本套件不代為執行).Playwright 自身之相依檢查於 1.66.0 起移除,1.63.0～1.65.2(1.60.0～1.62.0 之 x64 亦同)亦不作用,1.62.0(含)以前之 Linux arm64 有效(已抽 1.60.0、1.61.1、1.62.0;見帳本 R-PW-TABLE 變更紀錄),故判定不依賴之.arm64 與其他發行版未驗.
 - 啟動語系:結果隨主機系統語系而變(同 Chromium 156 時代);需跨機器一致者由呼叫端明確給 `lang`／`args`.`api-lang` 之字型案僅在 Windows 且主機語系為 zh-TW 時執行(其餘略過並寫明),「預設 ≠ 關閉」之案於主機語系為 en-US 時略過.真 Chrome／Edge／完整 Chromium 之語系行為未實測.
-- 殘餘(不在保證內):登入守門跨行程之並行啟動不協調;持久設定檔之 `chrome://flags`;企業原則;已驗瀏覽器版本不程式化(以 `api-realChromeGuard` 之輸出為紀錄).
-- 安裝上限(15 分鐘,第 636 項起)之取值依下載檔之大小估算(推導見 README);並行之後到者之有效上限為「Playwright 安裝目錄鎖之等候上限約 7.8 分鐘(實測 470 秒)與預算之較小者」:先到者慢線下載逾此時後到者以 `E_INSTALL` 失敗,不自動重試(使用端可重跑;對 ELOCKED 於預算內自動重試為可選改進,待裁示).
+- 殘餘(不在保證內):登入守門跨執行緒、跨行程、依賴樹內多份本套件之間之並行啟動不協調;持久設定檔之 `chrome://flags`;企業原則;已驗瀏覽器版本不程式化(以 `api-realChromeGuard` 之輸出為紀錄).
+- 安裝上限(15 分鐘,第 636 項起)之取值依下載檔之大小估算(推導見 README);並行之後到者之有效上限為「Playwright 安裝目錄鎖之等候上限約 7.8 分鐘(實測 470 秒)與預算之較小者」:先到者慢線下載逾此時後到者以 `E_INSTALL` 失敗,不自動重試(使用端可重跑;於預算內自動重試者 2026-12-29 裁定不做:失敗訊息已指明原因,重跑即可).
+- `E_INSTALL` 不附子行程輸出之尾段(R-PW-ERR;2026-12-29 裁定維持不附,安裝過程之輸出已直接顯示於主控台者不重複收錄).
 - 使用端改用鉤子(以 `wpw.onBrowserCreated(...)` 取代各自包 `launch`)、使用端 `before` 掛 `LAUNCH_HOOK_TIMEOUT_MS`:由主控於本項發布後另派.
