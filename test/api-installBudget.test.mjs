@@ -163,8 +163,9 @@ describe('api-installBudget', function() {
             assert.strict.deepStrictEqual(x.result.message, DOWNLOAD_FAIL, x.out)
             let { seq, downs } = splitEvs(x.result.evs)
             assert.strict.deepStrictEqual(seq, ['install-start:headless-shell', 'install-fail:headless-shell:1'])
-            //R-PW-TRACE: 真CLI每次嘗試下載各一件install-download, 載明名稱與修訂號(不含網址)
-            assert.strict.deepStrictEqual([...new Set(downs)], [expected.download], x.out)
+            //R-PW-TRACE: 真CLI每次嘗試下載(含重試)各一件install-download, 載明名稱與修訂號(不含網址); 件數等於CLI輸出內開始下載之列數
+            assert.ok(x.result.lines > 1, `須有重試才分辨得出漏發: ${x.out}`)
+            assert.strict.deepStrictEqual(downs, Array(x.result.lines).fill(expected.download), x.out)
             assert.ok(x.result.ms < 55000, String(x.result.ms))
             assert.strict.deepStrictEqual(fs.existsSync(path.join(fd, expected.dir)), false)
         })
@@ -180,6 +181,8 @@ describe('api-installBudget', function() {
             assert.strict.deepStrictEqual(splitEvs(x.result.evs).seq, ['install-start:headless-shell', 'install-fail:headless-shell:0', 'install-start:headless-shell', 'install-fail:headless-shell:1'])
             //下載只發生在第二次安裝之後: 第一次被略過者無install-download
             assert.strict.deepStrictEqual(x.result.evs.indexOf(expected.download) > x.result.evs.lastIndexOf('install-start:headless-shell'), true, x.out)
+            assert.ok(x.result.lines > 1, x.out)
+            assert.strict.deepStrictEqual(splitEvs(x.result.evs).downs, Array(x.result.lines).fill(expected.download), x.out)
             assert.strict.deepStrictEqual(fs.existsSync(exe), false)
         })
 
@@ -244,6 +247,31 @@ describe('api-installBudget', function() {
             go('a')
             go('b')
             await Promise.all(xs)
+            await host.close()
+        }
+    })
+
+    it('R-PW-INSTALL 真子行程: 前一行程取走標記檔後即被結束(瀏覽器資料夾內只剩取走之檔) → 下一次安裝下載一次而成功, 取走之檔隨之消失, 其後之安裝不再下載', async function() {
+        let m = mkMarked('taken-left', false)
+        fs.renameSync(m.marker, `${m.marker}.1234-5678`)
+        let host = await zipHost({ [path.relative(m.dir, m.exe)]: 'fake-exe' })
+        try {
+            let env = cleanEnv({
+                PLAYWRIGHT_BROWSERS_PATH: m.fd,
+                PLAYWRIGHT_DOWNLOAD_HOST: DEAD,
+                PLAYWRIGHT_CHROMIUM_DOWNLOAD_HOST: host.url,
+                PLAYWRIGHT_DOWNLOAD_CONNECTION_TIMEOUT: '100000',
+                NO_PROXY: '127.0.0.1',
+            })
+            for (let downs of [[expected.download], []]) {
+                let x = await runChild('./test/tools/runInstallBudget.mjs', ['60000', 'ensure'], env, 120000)
+                assert.ok(x.result, x.out)
+                assert.strict.deepStrictEqual([x.result.code, splitEvs(x.result.evs)], ['OK', { seq: ['install-start:headless-shell', 'install-done:headless-shell'], downs }], x.out)
+                assert.strict.deepStrictEqual(host.hits.length, 1)
+                assert.strict.deepStrictEqual(fs.readdirSync(m.dir).sort(), ['INSTALLATION_COMPLETE', path.relative(m.dir, m.exe).split(path.sep)[0]].sort())
+            }
+        }
+        finally {
             await host.close()
         }
     })

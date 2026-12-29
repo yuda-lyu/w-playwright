@@ -62,33 +62,73 @@ function getMarkerPath({ fp, root, name }) {
 
 
 /**
+ * 標記檔之身分(修改時間與大小), 用以分辨是否為同一份; 不存在、讀不到或為資料夾者拋錯
+ *
+ * 不取狀態變更時間(改名即變)、建立時間(Windows於同名檔刪除後立即重建者沿用原值)、檔案編號(未驗證各種檔案系統於改名後皆不變; 若有會變者, 標記檔即永遠刪不掉)
+ */
+function getMarkerId(fp) {
+    let s = fs.lstatSync(fp, { bigint: true })
+    if (s.isDirectory()) {
+        //資料夾可改名而刪不掉, 亦無法放回, 故不取走
+        throw Object.assign(new Error('the marker is a directory'), { code: 'EISDIR' })
+    }
+    return `${s.mtimeNs}:${s.size}`
+}
+
+
+/**
  * 安裝以離開碼0結束而執行檔不在時, 刪除標記檔(只刪此一檔), 使再執行一次之安裝重新下載
  *
  * 不用CLI之--force: 它不看標記檔, 多個行程同時遇到此情形時, 後到者會刪除並重新下載先到者剛裝好(可能使用中)之瀏覽器, 並連帶重新下載ffmpeg等; 刪標記檔者則由Playwright之安裝目錄鎖協調, 後到者見標記檔已寫回即略過.
- * 查執行檔與刪除連續同步執行, 其間不經回調: 執行檔已由他者裝好者不刪
+ * 查執行檔與刪除之間, 他行程仍可能裝好並寫回標記檔, 故不直接刪除: 先記標記檔之身分再查執行檔, 不在者以改名取走標記檔, 再查一次執行檔並對取走者核對身分;
+ * 執行檔已在或身分不同(查之後才寫回者)者放回(該處已有新檔者不覆寫), 其餘才刪除. 取走之檔仍在瀏覽器資料夾內, 本行程於途中被結束而留下者, 隨下一次下載時Playwright清空該資料夾而消失
  *
  * @param {String} kind 輸入種類
  * @param {Object} managed 輸入受管瀏覽器之位置{ fp, root, name }
  * @param {Function} funLog 輸入診斷出口函數, 標記檔刪不掉時交出原錯誤
- * @returns {String} 回傳'installed'(執行檔已在)、'invalid'(路徑不符, 未刪)、'retry'(標記檔已刪、原本就不在或刪不掉, 可再執行一次安裝)
+ * @returns {String} 回傳'installed'(執行檔已在)、'invalid'(路徑不符, 未刪)、'retry'(標記檔已刪、原本就不在、刪不掉或已放回, 可再執行一次安裝)
  */
 function clearMarker(kind, managed, funLog) {
     let marker = getMarkerPath(managed)
+
+    //attempt, 執行檔案操作, 失敗者留下原錯誤而回null, 不拋錯
+    let errs = []
+    let attempt = (f) => {
+        try {
+            return f()
+        }
+        catch (err) {
+            errs.push(err)
+            return null
+        }
+    }
+
+    let id = attempt(() => getMarkerId(marker))
     if (isManagedInstalled(managed)) {
         return 'installed'
     }
     if (marker === '') {
         return 'invalid'
     }
-    try {
-        fs.unlinkSync(marker)
+
+    let taken = `${marker}.${process.pid}-${process.hrtime.bigint()}`
+    let isTaken = id !== null && attempt(() => fs.renameSync(marker, taken)) !== null
+    let installed = isManagedInstalled(managed)
+    if (isTaken) {
+        if (installed || attempt(() => getMarkerId(taken)) !== id) {
+            attempt(() => fs.copyFileSync(taken, marker, fs.constants.COPYFILE_EXCL))
+        }
+        //重試: 他程式(如防毒軟體)短暫開著者
+        attempt(() => fs.rmSync(taken, { force: true, maxRetries: 5, retryDelay: 20 }))
     }
-    catch (err) {
-        if (err.code !== 'ENOENT') {
+
+    //已不在(ENOENT)、放回時已有新檔(EEXIST)者為他行程先完成, 不提示
+    for (let err of errs) {
+        if (err.code !== 'ENOENT' && err.code !== 'EEXIST') {
             callFunLog(funLog, 'install-error', Object.freeze({ kind, exitCode: 0 }), err)
         }
     }
-    return 'retry'
+    return installed ? 'installed' : 'retry'
 }
 
 
@@ -392,7 +432,8 @@ function createJob(kind, deps) {
 /**
  * 執行一個安裝子行程(或加入進行中之系統相依安裝, 見depsJob)並等其結束
  *
- * 時限自呼叫時起算, 含觀察回調所花之時間; 逾時而無其他等候者時, 於結束子行程樹之後才完成
+ * 時限自呼叫時起算, 含觀察回調所花之時間; 逾時而無其他等候者時, 於結束子行程樹之後才完成;
+ * 時限到期與子行程結束以先處理到者為準: 先處理到結束者依其結果(即使回調已用完時限), 先處理到時限者為逾時(回調同步占住執行緒時, 子行程可能已於其間完成)
  *
  * @returns {Promise} 回傳Promise, resolve回傳錯誤訊息(成功為null), 永不reject
  */
@@ -445,7 +486,7 @@ function runOnce(kind, st, timeout, deps) {
  * 執行一次安裝
  *
  * 受管瀏覽器: 安裝以離開碼0結束而執行檔不在者(瀏覽器資料夾之標記檔在而執行檔被刪、離線複製漏檔, Playwright因標記而略過下載), 刪除標記檔後於剩餘時限內再執行一次同樣之安裝, 仍不在即失敗(見clearMarker);
- * 每一次安裝皆有自己之'install-start'與'install-done'或'install-fail'(執行檔不在者exitCode為0); 刪除前執行檔已由他者裝好者即為成功, 不再安裝, 亦無其後之事件;
+ * 每一次安裝皆有自己之'install-start'與'install-done'或'install-fail'(執行檔不在者exitCode為0; 安裝程式檔不存在或讀不到者不起子行程, 仍有此兩事件, exitCode為-1); 刪除前執行檔已由他者裝好者即為成功, 不再安裝, 亦無其後之事件;
  * 系統相依(kind為'deps')於同一執行緒之同一份套件內共用一次進行中之安裝: 後到者不另起子行程, 等同一件完成而得同一結果(事件為'install-join'而非'install-start'); 完成後之新呼叫另起新的一次;
  * 時限各自計算: 先逾時者只有自己reject, 最後一個等候者逾時才結束子行程樹. 跨執行緒(worker_threads)、跨行程不協調
  *

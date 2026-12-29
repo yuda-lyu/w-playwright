@@ -6,13 +6,13 @@ import { pushOverride, removeOverride } from './_launchCore.mjs'
  * 測試接縫: 以替身取代本套件所呼叫之BrowserType, 回傳還原函數; 不對外提供原始BrowserType
  *
  * 替身收到的是合併後之選項(與真啟動相同, 含守門)與next:
- * - fake.launch(mergedOpt, next): next()以同一份合併後選項呼叫真chromium.launch; next(o)對o重走完整流程(環境、版本、登入守門、合併)後呼叫真chromium.launch
+ * - fake.launch(mergedOpt, next): next()以同一份合併後選項呼叫真chromium.launch; next(o)對o重走完整流程(環境、版本、合併、真啟動前之登入守門)後呼叫真chromium.launch
  * - fake.launchPersistentContext(userDataDir, mergedOpt, next): 同上, 對應真chromium.launchPersistentContext(未提供此方法時, launchChromiumPersistent以E_LAUNCH失敗)
  * 替身之拋錯依真啟動之規則轉為固定詞彙錯誤(訊息含"Executable doesn't exist at"者視為受管瀏覽器缺檔)
  *
  * 有替身時:
  * - 一律不安裝: 替身與next()、next(o)之真啟動缺檔者為E_BROWSER_MISSING, 缺Linux系統相依者為E_LAUNCH, autoInstall、installDeps不生效(須真啟動者先以ensureChromium裝好)
- * - 登入守門只於next()、next(o)真啟動前依實際啟動之種類檢查: 替身不真啟動者不受其影響
+ * - 登入守門只於next()、next(o)真啟動前依實際啟動之種類檢查一次: 替身不真啟動者不受其影響
  * - 替身於呼叫launchChromium、launchChromiumPersistent之當下取得, 之後之設定與還原不影響進行中之啟動
  *
  * 同一行程內使用端之src與測試取同一個主檔模組, 替換對兩者同時有效(依賴樹有兩份本套件時只作用於呼叫者那一份, 使用端之接線測試須斷言替身確被呼叫);

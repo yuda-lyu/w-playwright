@@ -17,8 +17,8 @@ import { checkLogonGuard, isLogonGuardOn } from './_logonGuard.mjs'
 
 //_launchCore, 兩個啟動入口之共同流程(內部; 原則4兩入口同一順序):
 //①快照opt → ②環境檢查(E_ENV) → ③版本檢查(E_PW_VERSION) → ④登入守門(E_LOGON_GUARD) → ⑤合併 → ⑥呼叫BrowserType(或測試替身) → ⑦缺檔時依autoInstall安裝一次再啟動一次(整體有時限) → ⑧對最終回傳之瀏覽器依序套onBrowserCreated之鉤子
-//⑥之前另做最後檢查(同步): 環境再檢、預設enable之環境變數變動即重新合併; 真BrowserType之每次呼叫(含安裝後重試、替身之next())皆先重讀登入守門
-//有替身時略過④(替身不一定真啟動), 由next()真啟動前之重讀判定; 替身與其next()、next(o)皆不安裝(⑦)
+//⑥之前另做最後檢查(同步): 環境再檢、預設enable之環境變數變動即重新合併; 真BrowserType之每次呼叫(含安裝後重試、替身之next()、next(o))皆先重讀登入守門
+//有替身時略過④(替身不一定真啟動), 由next()、next(o)真啟動前之重讀判定, 各只讀一次; 替身與其next()、next(o)皆不安裝(⑦)
 
 
 //overrides, setBrowserTypeForTest設定之替身堆疊(空表用playwright-core之chromium; 生效者為堆疊頂)
@@ -302,9 +302,9 @@ async function guardLogon(st, kind) {
 /**
  * 前置檢查(②~④)並合併(⑤), 回傳{ st, merged, info }; 拒絕時拋帶code之Error
  *
- * hasFake為是否有替身: 有則略過④, 因替身不一定真啟動, 亦可以next(o)改啟動他種; 其真啟動前由callReal依實際之種類判定
+ * viaFake為是否經替身(有替身之外層, 或其next(o)之內層): 是則略過④, 因替身不一定真啟動, 亦可以next(o)改啟動他種; 其真啟動前由callReal依實際之種類判定
  */
-async function prepare(fn, opt, hasFake) {
+async function prepare(fn, opt, viaFake) {
 
     //①快照
     let st = parseLaunchOpt(opt, fn)
@@ -328,7 +328,7 @@ async function prepare(fn, opt, hasFake) {
 
     //④登入守門(種類只依解析後之headless、channel、executablePath)
     let kind = browserKindOf({ headless: st.headless, channel: st.channel, executablePath: st.executablePath })
-    if (!hasFake) {
+    if (!viaFake) {
         await guardLogon(st, kind)
     }
 
@@ -391,7 +391,7 @@ function withLogonLock(kind, fn) {
 
 
 /**
- * 呼叫真BrowserType: 每次(含自動安裝後之重試、替身之每次next())皆先重讀登入守門, 再做最後檢查, 然後立即呼叫
+ * 呼叫真BrowserType: 每次(含自動安裝後之重試、替身之每次next()、next(o))皆先重讀登入守門, 再做最後檢查, 然後立即呼叫
  */
 function callReal(st, kind, legacyAtMerge, invoke) {
     return (o) => withLogonLock(kind, async () => {
@@ -436,7 +436,7 @@ async function runLaunch(opt, fn = 'launchChromium', useOverride = true) {
     //只有最外層呼叫套用(next(o)之內層呼叫useOverride為false, 其結果屬外層之一部分, 由外層對最終回傳者套一次)
     let fake = useOverride ? getOverride() : null
     let hs = useOverride ? getHooks() : []
-    let { st, merged, kind, legacyAtMerge } = await prepare(fn, opt, fake !== null)
+    let { st, merged, kind, legacyAtMerge } = await prepare(fn, opt, fake !== null || !useOverride)
     let real = callReal(st, kind, legacyAtMerge, (o) => chromium.launch(o))
     let go = null
     if (fake) {
@@ -464,7 +464,7 @@ async function runLaunch(opt, fn = 'launchChromium', useOverride = true) {
 async function runLaunchPersistent(userDataDir, opt, fn = 'launchChromiumPersistent', useOverride = true) {
     let fake = useOverride ? getOverride() : null
     let hs = useOverride ? getHooks() : []
-    let { st, merged, kind, legacyAtMerge } = await prepare(fn, opt, fake !== null)
+    let { st, merged, kind, legacyAtMerge } = await prepare(fn, opt, fake !== null || !useOverride)
     let real = callReal(st, kind, legacyAtMerge, (o) => chromium.launchPersistentContext(userDataDir, o))
     let go = null
     if (fake) {

@@ -126,7 +126,7 @@ describe('unit-logonGuard', function() {
             '不呼叫next()': [() => 'fake', ['fake', 0, 0, ['launch-options'], []]],
             'next()': [(next) => next(), ['E_LOGON_GUARD', 1, 0, ['launch-options', 'logon-reject'], []]],
             'next(o)為headless shell': [(next) => next({ onTrace: pushInner }), ['real', 0, 1, ['launch-options'], [['launch-options', 'headless-shell']]]],
-            'next(o)為msedge': [(next) => next({ channel: 'msedge', onTrace: pushInner }), ['E_LOGON_GUARD', 1, 0, ['launch-options'], [['logon-reject', 'msedge']]]],
+            'next(o)為msedge': [(next) => next({ channel: 'msedge', onTrace: pushInner }), ['E_LOGON_GUARD', 1, 0, ['launch-options'], [['launch-options', 'msedge'], ['logon-reject', 'msedge']]]],
         }
         for (let [fn, call] of [['launchChromium', (o) => wpw.launchChromium(o)], ['launchChromiumPersistent', (o) => wpw.launchChromiumPersistent('', o)]]) {
             for (let name of Object.keys(cases)) {
@@ -150,6 +150,54 @@ describe('unit-logonGuard', function() {
                     restore()
                 }
                 assert.strict.deepStrictEqual([got, reads, real, outer, inner], [exp, nRead, nReal, outerTypes.map((t) => [t, fn, 'chrome']), innerEvs.map(([t, k]) => [t, fn, k])], `${fn} ${name}`)
+            }
+        }
+    })
+
+    it('讀取之次數與時點: 經替身之next()、next(o)者只於真啟動前讀一次(合併 → 讀取 → 啟動或拒絕); 無替身者於合併前與真啟動前各讀一次', async function() {
+        process.env.W_PLAYWRIGHT_LOGON_GUARD = '1'
+        let seq = []
+        let bads = []
+        logonState.read = async () => {
+            seq.push('讀取')
+            return { ok: true, bad: bads.shift(), locked: false }
+        }
+        let onTrace = (tag) => (e) => seq.push(`${tag}:${e.type}`)
+        let nexts = {
+            '無替身': null,
+            'next()': (next) => next(),
+            'next(o)': (next) => next({ channel: 'chrome', onTrace: onTrace('內') }),
+        }
+        //[作法, 各次讀得之次數, 結果或錯誤碼, 依序發生之事]
+        let cases = [
+            ['無替身', [0, 0], 'real', ['讀取', '外:launch-options', '讀取', '啟動']],
+            ['無替身', [1], 'E_LOGON_GUARD', ['讀取', '外:logon-reject']],
+            ['無替身', [0, 1], 'E_LOGON_GUARD', ['讀取', '外:launch-options', '讀取', '外:logon-reject']],
+            ['next()', [0], 'real', ['外:launch-options', '讀取', '啟動']],
+            ['next()', [1], 'E_LOGON_GUARD', ['外:launch-options', '讀取', '外:logon-reject']],
+            ['next(o)', [0], 'real', ['外:launch-options', '內:launch-options', '讀取', '啟動']],
+            ['next(o)', [1], 'E_LOGON_GUARD', ['外:launch-options', '內:launch-options', '讀取', '內:logon-reject']],
+        ]
+        for (let call of [(o) => wpw.launchChromium(o), (o) => wpw.launchChromiumPersistent('', o)]) {
+            for (let [how, reads, exp, expSeq] of cases) {
+                seq = []
+                bads = [...reads]
+                let act = nexts[how]
+                let restore = act ? wpw.setBrowserTypeForTest({ launch: (o, next) => act(next), launchPersistentContext: (d, o, next) => act(next) }) : () => {}
+                let got
+                try {
+                    got = await withReal(() => {
+                        seq.push('啟動')
+                        return 'real'
+                    }, () => call({ channel: 'chrome', onTrace: onTrace('外') }))
+                }
+                catch (err) {
+                    got = err.code
+                }
+                finally {
+                    restore()
+                }
+                assert.strict.deepStrictEqual([got, seq, bads], [exp, expSeq, []], `${call} ${how} ${reads}`)
             }
         }
     })

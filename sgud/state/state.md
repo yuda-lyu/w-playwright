@@ -2,8 +2,9 @@
 
 本檔記載當前已開發功能之最新狀態(只記現況、不寫過程;過程見 `sgud/exp/experience.md`).藍圖見 `sgud/rule/rulebook.md`.
 
-- 最近一輪(wp1890,2026-12-29,晚於 1.0.19):有替身時一律不安裝、登入守門改於真啟動前檢查、替身於呼叫當下取得(R-PW-SEAM、R-PW-ORDER、R-PW-LOGON);`installTimeout` 與 `ensureChromium` 之 `timeout` 為 `-0` 者無效;他領域之一般物件照收為 `opt`,不可用之 `opt` 有提示(R-PW-OPT);缺系統相依之判定改為線性耗時(R-PW-DEPS 03);`onTrace` 之 `launch-options` 增兩欄、新增 `install-download`(R-PW-TRACE);README 增〈Breaking changes〉.
-- 該輪之驗證:全套除 `api-autoInstall` 外 324 passing、0 failing、1 pending(真 Chrome 案);`api-autoInstall` 只跑不下載之一案(1 passing).**未驗**:該檔真下載之 4 案(其事件序列之比對已改為濾除 `install-download`,尚未實跑)與 `api-realChromeGuard` 之真 Chrome 案,下次可下載、可起真 Chrome 時補跑.機械變異 182 項:判殺 173、補案或重跑後轉殺 4、等價 5.
+- 最近一輪(wp1920,2026-12-29,晚於 1.0.20):刪除標記檔改為先取走再核對,他行程剛寫回者放回(R-PW-INSTALL 05);替身之 `next(o)` 只於真啟動前讀一次登入守門(R-PW-ORDER、R-PW-LOGON);時限與安裝結束以先處理到者為準、`install-start` 表開始一次安裝兩項為文件更正(R-PW-BUDGET 05、R-PW-TRACE);補測試:替身本身 × 兩入口之不安裝、下載事件件數等於安裝程式輸出之列數.
+- 該輪之驗證:全套(除 `api-autoInstall`)331 passing、0 failing、1 pending(真 Chrome 案,當次使系統 Chrome 找不到);`api-autoInstall` 只跑不下載之 1 案,通過;機械變異 85 項,判殺 84,存活 1 項補斷言後重跑判殺.
+- **未驗**(自 1.0.20 起沿續):`api-autoInstall` 真下載之 4 案與 `api-realChromeGuard` 之真 Chrome 案,下次可下載、可起真 Chrome 時補跑.
 - 更早各輪之更新、驗證與全套紀錄見 `state_rounds_20261229.md`(前一次全套:2026-12-26,319 passing、0 failing、0 pending,含真下載與真 Chrome 案).版本以 `package.json` 為準;發布與 `dist` 由發布流程產製.
 - 依賴:`playwright-core` 精確 `1.66.1`(內建 Chromium 161.0.8219.4、revision 1260;Windows 佔用:headless shell 約 323.5 MiB、完整 Chromium 約 687.1 MiB,1.65.2 時為 296.1、451.9 MiB);dev `w-package-tools`.不依 wsemi.
 
@@ -15,11 +16,11 @@
 | 啟動語系預設(未給 `--lang` 時補主機系統語系;`opt.lang` 指定或 `false` 關閉;呼叫端 `args` 優先;`getPlaywrightInfo().systemLang`) | R-PW-LANG 01～09 | 完成(headless shell revision 1255、1260 實測;真 Chrome／Edge／完整 Chromium、有頭、非 Windows 未驗) | `unit-lang`、`api-lang`、`api-pwDrift` |
 | 內附表與版本比對 | R-PW-TABLE | 完成(1.66.1;表之變更見帳本) | `api-pwDrift`、`unit-env`、`unit-pkg` |
 | 環境拒絕(PWDEBUG、SELENIUM_REMOTE_URL) | R-PW-ENV | 完成 | `unit-env` |
-| 兩入口同一順序(有替身時登入守門移至真啟動前) | R-PW-ORDER | 完成 | `unit-env`、`unit-logonGuard` |
+| 兩入口同一順序(有替身時登入守門移至真啟動前,`next()`、`next(o)` 各只讀一次) | R-PW-ORDER | 完成 | `unit-env`、`unit-logonGuard` |
 | 輸入檢測 | R-PW-OPT | 完成 | `unit-opt` |
 | 錯誤契約 | R-PW-ERR | 完成 | `unit-setBrowserTypeForTest`、`unit-ensureChromium`、`unit-env` |
 | onTrace／funLog(`launch-options` 帶 `autoInstall`、`installDeps`;`install-download` 載明所下載之名稱與修訂號) | R-PW-TRACE | 完成(`install-download` 以真安裝程式對本機替身主機驗過) | 各 unit、`api-installBudget` |
-| 受管瀏覽器之取得(裝完核對執行檔,不在者刪除標記檔後再裝一次;失敗訊息分種類;同時需要者不共用,由 Playwright 之安裝目錄鎖協調) | R-PW-INSTALL 01～05 | 完成(再裝以真下載驗至啟動成功;多行程之協調以真 CLI 與本機下載主機替身驗;變異 F01～F09、G01～G05、N01～N18 皆轉紅) | `unit-ensureChromium`、`unit-installBudget`、`api-installBudget`、`api-autoInstall` |
+| 受管瀏覽器之取得(裝完核對執行檔,不在者刪除標記檔後再裝一次,刪除時先取走再核對;失敗訊息分種類;同時需要者不共用,由 Playwright 之安裝目錄鎖協調) | R-PW-INSTALL 01～05 | 完成(再裝以真下載驗至啟動成功;多行程之協調以真 CLI 與本機下載主機替身驗;變異 F01～F09、G01～G05、N01～N33 皆轉紅) | `unit-ensureChromium`、`unit-installBudget`、`api-installBudget`、`api-autoInstall` |
 | 啟動時安裝 Linux 系統相依(`installDeps: true`;缺動態函式庫者安裝一次再啟動一次;同一執行緒之同一份套件內共用一次進行中之安裝;無權限者 `E_INSTALL` 並載明〔與主機語系無關〕,其他原因指向 `funLog`;逾時之訊息為 `system dependencies installation timed out`,逾時後呼叫端行程可結束;安裝結束後不留計時器) | R-PW-DEPS 01～10 | 完成(Debian 12 x64 容器實證,見下表;變異 D01～D43 皆轉紅,2026-12-26 改寫判定與安裝流程後重跑落在改寫處者與增補者,皆轉紅;該次改動後未再跑容器) | `unit-ensureChromium`、`test/tools/linuxDepsProbe.mjs`(一次性) |
 | 執行期登入守門 | R-PW-LOGON | 完成 | `unit-logonGuard`、`api-realChromeGuard`(子行程開啟) |
 | 測試接縫(替換,非疊放;替身與其 `next()`、`next(o)` 皆不安裝;呼叫當下取得) | R-PW-SEAM | 完成 | `unit-setBrowserTypeForTest`、`api-pwDrift` |
@@ -74,5 +75,6 @@
 - 啟動語系:結果隨主機系統語系而變(同 Chromium 156 時代);需跨機器一致者由呼叫端明確給 `lang`／`args`.`api-lang` 之字型案僅在 Windows 且主機語系為 zh-TW 時執行(其餘略過並寫明),「預設 ≠ 關閉」之案於主機語系為 en-US 時略過.真 Chrome／Edge／完整 Chromium 之語系行為未實測.
 - 殘餘(不在保證內):登入守門跨執行緒、跨行程、依賴樹內多份本套件之間之並行啟動不協調;持久設定檔之 `chrome://flags`;企業原則;已驗瀏覽器版本不程式化(以 `api-realChromeGuard` 之輸出為紀錄).
 - 安裝上限(15 分鐘,第 636 項起)之取值依下載檔之大小估算(推導見 README);並行之後到者之有效上限為「Playwright 安裝目錄鎖之等候上限約 7.8 分鐘(實測 470 秒)與預算之較小者」:先到者慢線下載逾此時後到者以 `E_INSTALL` 失敗,不自動重試(使用端可重跑;於預算內自動重試者 2026-12-29 裁定不做:失敗訊息已指明原因,重跑即可).
+- 觀察回調同步占住執行緒而超過時限者,安裝已於其間完成仍以逾時之 `E_INSTALL` 回報(真子行程實測;再呼叫一次即因已安裝而不重新下載).2026-12-29 裁定維持現況、不改程式:只在回調占住執行緒直到時限(預設 15 分鐘)用完時發生,再呼叫即成功.
 - `E_INSTALL` 不附子行程輸出之尾段(R-PW-ERR;2026-12-29 裁定維持不附,安裝過程之輸出已直接顯示於主控台者不重複收錄).
 - 使用端改用鉤子(以 `wpw.onBrowserCreated(...)` 取代各自包 `launch`)、使用端 `before` 掛 `LAUNCH_HOOK_TIMEOUT_MS`:由主控於本項發布後另派.

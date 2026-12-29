@@ -201,15 +201,17 @@ describe('unit-setBrowserTypeForTest', function() {
         assert.strict.deepStrictEqual(calls, 1)
     })
 
-    it('替身之next()、next(o)真啟動時缺檔、缺系統相依亦不安裝(autoInstall、installDeps不論由外層或next(o)給): 安裝子行程0個、真啟動1次; 對照: 無替身者起1個', async function() {
+    it('兩入口之替身本身、next()、next(o)真啟動時缺檔、缺系統相依皆不安裝(autoInstall、installDeps不論由外層或next(o)給): 安裝子行程0個, 各只嘗試1次; 對照: 無替身者起1個', async function() {
         let missing = 'Executable doesn\'t exist at C:\\x\\chrome-headless-shell.exe'
         let noLib = 'browserType.launch: Target page, context or browser has been closed\nCall log:\n  - [pid=7][err] /x/chrome-headless-shell: error while loading shared libraries: libnss3.so: cannot open shared object file: No such file or directory\n  - [pid=7] <process did exit: exitCode=127, signal=null>'
         let kinds = [
             { opt: { autoInstall: true }, msg: missing, platform: process.platform, code: 'E_BROWSER_MISSING', args: ['install', '--no-remove', '--only-shell', 'chromium'] },
             { opt: { installDeps: true }, msg: noLib, platform: 'linux', code: 'E_LAUNCH', args: ['install-deps', 'chromium'] },
         ]
+        //各作法之替身; fail計一次嘗試並拋缺檔或缺系統相依之錯誤(替身本身拋出者不走到真啟動)
         let hows = {
-            'next()': (opt) => mkFake((next) => next()),
+            '替身本身': (opt, fail) => mkFake(fail),
+            'next()': () => mkFake((next) => next()),
             'next(o)': (opt) => mkFake((next) => next({ ...opt })),
             '無替身': null,
         }
@@ -226,14 +228,15 @@ describe('unit-setBrowserTypeForTest', function() {
                         cp.spawn = sp
                         syncBuiltinESMExports()
                         Object.defineProperty(process, 'platform', { ...desc, value: platform })
-                        let nReal = 0
-                        let restore = hows[how] ? wpw.setBrowserTypeForTest(hows[how](opt)) : () => {}
+                        let n = 0
+                        let fail = async () => {
+                            n++
+                            throw new Error(msg)
+                        }
+                        let restore = hows[how] ? wpw.setBrowserTypeForTest(hows[how](opt, fail)) : () => {}
                         let got = ''
                         try {
-                            await withReal(async () => {
-                                nReal++
-                                throw new Error(msg)
-                            }, () => launchBy(entry, opt))
+                            await withReal(fail, () => launchBy(entry, opt))
                         }
                         catch (err) {
                             got = err.code
@@ -242,7 +245,7 @@ describe('unit-setBrowserTypeForTest', function() {
                             restore()
                             Object.defineProperty(process, 'platform', desc)
                         }
-                        rs.push([name, got, nReal, calls.map((c) => c.args.slice(1))])
+                        rs.push([name, got, n, calls.map((c) => c.args.slice(1))])
                         exps.push(hows[how] ? [name, code, 1, []] : [name, 'E_INSTALL', 1, [args]])
                     }
                 }
@@ -252,7 +255,7 @@ describe('unit-setBrowserTypeForTest', function() {
             cp.spawn = saveSpawn
             syncBuiltinESMExports()
         }
-        assert.strict.deepStrictEqual(rs.length, 12)
+        assert.strict.deepStrictEqual(rs.length, 16)
         assert.strict.deepStrictEqual(rs, exps)
     })
 

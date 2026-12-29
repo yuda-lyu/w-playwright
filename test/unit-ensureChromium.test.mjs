@@ -702,15 +702,20 @@ describe('unit-ensureChromium', function() {
             return { m, marker, install }
         }
 
-        //goMissing, 同一組安裝子行程替身經兩個入口之一執行; m為瀏覽器之位置, hook於每一觀察事件呼叫. 回{ r(結果或「代碼|訊息」), evs, args(各次CLI參數), launches, logs(funLog之install-error) }
+        //goMissing, 同一組安裝子行程替身經兩個入口之一執行; m為瀏覽器之位置, hook於每一觀察事件呼叫. 回{ r(結果或「代碼|訊息」), evs, args(各次CLI參數), launches, logs(funLog之install-error), msgs(同前, 原錯誤之訊息) }
         async function goMissing(via, kind, m, plans, hook = () => {}) {
             let { sp, calls } = fakeSpawn(plans)
-            let x = { r: null, evs: [], args: null, launches: 0, logs: [] }
+            let x = { r: null, evs: [], args: null, launches: 0, logs: [], msgs: [] }
             let onTrace = (e) => {
                 x.evs.push([e.type, e.kind, e.exitCode].filter((v) => v !== undefined).join(':'))
                 hook(x.evs[x.evs.length - 1])
             }
-            let funLog = (l, safe, err) => l === 'install-error' && x.logs.push({ safe, frozen: Object.isFrozen(safe), code: err.code })
+            let funLog = (l, safe, err) => {
+                if (l === 'install-error') {
+                    x.logs.push({ safe, frozen: Object.isFrozen(safe), code: err.code })
+                    x.msgs.push(err.message)
+                }
+            }
             let deps = {
                 spawn: sp,
                 platform: 'win32',
@@ -749,12 +754,12 @@ describe('unit-ensureChromium', function() {
                     let before = ls(fdMissing)
                     let plans = () => [{ code: 0, act: install(true) }, { code: 0, act: install(true) }]
                     assert.strict.deepStrictEqual(await goMissing(via, kind, m, plans()), {
-                        r, launches, logs: [], evs: [`install-start:${kind}`, `install-fail:${kind}:0`, `install-start:${kind}`, `install-done:${kind}`], args: [plain, plain],
+                        r, launches, logs: [], msgs: [], evs: [`install-start:${kind}`, `install-fail:${kind}:0`, `install-start:${kind}`, `install-done:${kind}`], args: [plain, plain],
                     }, via)
                     assert.strict.deepStrictEqual(ls(fdMissing), [...before, path.relative(fdMissing, m.fp)].sort())
                     //執行檔已在
                     assert.strict.deepStrictEqual(await goMissing(via, kind, m, plans()), {
-                        r, launches, logs: [], evs: [`install-start:${kind}`, `install-done:${kind}`], args: [plain],
+                        r, launches, logs: [], msgs: [], evs: [`install-start:${kind}`, `install-done:${kind}`], args: [plain],
                     }, via)
                 }
             }
@@ -787,6 +792,7 @@ describe('unit-ensureChromium', function() {
             let rb = await goMissing('ensure', kind, b.m, [{ code: 0, act: b.install(true) }, { code: 0, act: b.install(true) }])
             assert.strict.deepStrictEqual([rb.r, rb.args.length], [MISSING, 2])
             assert.strict.deepStrictEqual(rb.logs.map((v) => [v.safe, v.frozen, ['EPERM', 'EISDIR'].includes(v.code)]), [[{ kind, exitCode: 0 }, true, true]])
+            assert.strict.deepStrictEqual(rb.msgs, ['the marker is a directory'])
             assert.strict.deepStrictEqual(ls(fdMissing), before)
         })
 
@@ -795,10 +801,179 @@ describe('unit-ensureChromium', function() {
                 let kind = 'headless-shell'
                 let { m, marker } = mkMissing(kind)
                 //第一次安裝之結果事件(刪除之前)時, 他行程裝好
-                let x = await goMissing(via, kind, m, [{ code: 0 }, { code: 0 }], (ev) => ev.startsWith('install-fail') && fs.writeFileSync(m.fp, ''))
-                assert.strict.deepStrictEqual([x.r, x.args.length, x.evs], [via === 'ensure' ? { kind } : 'browser', 1, ['install-start:headless-shell', 'install-fail:headless-shell:0']], via)
+                let nTake = 0
+                let renameSync = (rename, ...args) => {
+                    nTake++
+                    rename(...args)
+                }
+                let x = await withFs({ renameSync }, () => goMissing(via, kind, m, [{ code: 0 }, { code: 0 }], (ev) => ev.startsWith('install-fail') && fs.writeFileSync(m.fp, '')))
+                assert.strict.deepStrictEqual([x.r, x.args.length, x.evs, nTake], [via === 'ensure' ? { kind } : 'browser', 1, ['install-start:headless-shell', 'install-fail:headless-shell:0'], 0], via)
                 assert.strict.deepStrictEqual(fs.existsSync(marker), true)
             }
+        })
+
+        //withFs, 執行f期間以hooks之函數取代fs之同名函數(傳入原函數與引數), 結束後還原: 用以於兩個檔案操作之間插入他行程之動作, 或使某一操作失敗
+        async function withFs(hooks, f) {
+            let olds = {}
+            for (let k of Object.keys(hooks)) {
+                olds[k] = fs[k]
+                fs[k] = (...args) => hooks[k](olds[k], ...args)
+            }
+            try {
+                return await f()
+            }
+            finally {
+                Object.assign(fs, olds)
+            }
+        }
+
+        //fsErr, 檔案操作之錯誤
+        let fsErr = (code) => Object.assign(new Error(`${code}: operation failed`), { code })
+
+        //atRecheck, 於刪除標記檔前之重查(對執行檔之第二次查詢; 第一次為安裝結束時之核對)查得不在之後, 執行他行程之動作act
+        let atRecheck = (fp, act) => {
+            let n = 0
+            return {
+                statSync: (stat, file, ...args) => {
+                    try {
+                        return stat(file, ...args)
+                    }
+                    finally {
+                        n += file === fp ? 1 : 0
+                        if (file === fp && n === 2) {
+                            act()
+                        }
+                    }
+                },
+            }
+        }
+
+        it('R-PW-INSTALL 05: 重查執行檔之後他行程才裝好者 → 其標記檔不刪、不覆寫, 不再安裝而成功, 不留暫存檔(標記檔原在、原不在、內容同為空; 只補回執行檔; 取走後他行程又寫入)', async function() {
+            let kind = 'headless-shell'
+            for (let via of ['ensure', 'launch']) {
+                //名稱 → [標記檔原狀, 依位置產生檔案操作之取代函數, 結束時標記檔之內容]
+                let cases = {
+                    '標記檔原在': ['file', ({ m, marker }) => atRecheck(m.fp, () => {
+                        fs.writeFileSync(m.fp, 'A')
+                        fs.writeFileSync(marker, 'new')
+                    }), 'new'],
+                    '標記檔原不在': ['none', ({ m, marker }) => atRecheck(m.fp, () => {
+                        fs.writeFileSync(m.fp, 'A')
+                        fs.writeFileSync(marker, 'new')
+                    }), 'new'],
+                    '只補回執行檔': ['file', ({ m }) => atRecheck(m.fp, () => fs.writeFileSync(m.fp, 'A')), ''],
+                    '取走後他行程又寫入': ['file', ({ m, marker }) => ({
+                        renameSync: (rename, ...args) => {
+                            rename(...args)
+                            fs.writeFileSync(m.fp, 'A')
+                            fs.writeFileSync(marker, 'newer')
+                        },
+                    }), 'newer'],
+                }
+                for (let name of Object.keys(cases)) {
+                    let [type, mkHooks, content] = cases[name]
+                    let y = mkMissing(kind, type)
+                    let before = new Set([...ls(fdMissing), path.relative(fdMissing, y.m.fp), path.relative(fdMissing, y.marker)])
+                    let x = await withFs(mkHooks(y), () => goMissing(via, kind, y.m, [{ code: 0 }, { code: 0, act: y.install(true) }]))
+                    assert.strict.deepStrictEqual([x.r, x.args.length, x.logs, x.evs], [via === 'ensure' ? { kind } : 'browser', 1, [], ['install-start:headless-shell', 'install-fail:headless-shell:0']], `${via} ${name}`)
+                    assert.strict.deepStrictEqual([fs.readFileSync(y.marker, 'utf8'), fs.readFileSync(y.m.fp, 'utf8')], [content, 'A'], `${via} ${name}`)
+                    assert.strict.deepStrictEqual(ls(fdMissing), [...before].sort(), `${via} ${name}`)
+                }
+            }
+        })
+
+        it('R-PW-INSTALL 05: 只刪重查之前即在之那一份標記檔: 其後寫回者(時間或大小不同)即使執行檔仍不在亦放回', async function() {
+            let kind = 'headless-shell'
+            let t0 = new Date('2026-01-01T00:00:00Z')
+            let t1 = new Date('2026-01-01T00:00:01Z')
+            for (let [content, t] of [['', t1], ['new', t0]]) {
+                let { m, marker, install } = mkMissing(kind)
+                fs.utimesSync(marker, t0, t0)
+                let before = ls(fdMissing)
+                let hooks = atRecheck(m.fp, () => {
+                    fs.unlinkSync(marker)
+                    fs.writeFileSync(marker, content)
+                    fs.utimesSync(marker, t, t)
+                })
+                let x = await withFs(hooks, () => goMissing('ensure', kind, m, [{ code: 0 }, { code: 0, act: install(true) }]))
+                assert.strict.deepStrictEqual([x.r, x.args.length, x.logs, fs.readFileSync(marker, 'utf8')], [MISSING, 2, [], content])
+                assert.strict.deepStrictEqual(ls(fdMissing), before)
+            }
+        })
+
+        it('R-PW-INSTALL 05: 取走、核對、放回、刪除任一步失敗皆不拋錯, 原錯誤交funLog, 不留暫存檔: 取不走或無從核對者標記檔不動', async function() {
+            let kind = 'headless-shell'
+            let safe = { kind, exitCode: 0 }
+            for (let code of ['EPERM', 'EBUSY']) {
+                let log = [{ safe, frozen: true, code }]
+                let deny = () => {
+                    throw fsErr(code)
+                }
+                //取不走、取走後讀不到身分: 標記檔仍在, 再執行之安裝被略過. 只拒絕對取走之檔之第一次查詢(Node之rmSync內部亦經fs.lstatSync)
+                let keeps = [
+                    () => ({ renameSync: deny }),
+                    ({ marker }) => {
+                        let n = 0
+                        return {
+                            lstatSync: (lstat, fp, ...args) => {
+                                n += fp !== marker && String(fp).startsWith(marker) ? 1 : 0
+                                return n === 1 ? deny() : lstat(fp, ...args)
+                            },
+                        }
+                    },
+                ]
+                for (let mkHooks of keeps) {
+                    let y = mkMissing(kind)
+                    let before = ls(fdMissing)
+                    let x = await withFs(mkHooks(y), () => goMissing('ensure', kind, y.m, [{ code: 0 }, { code: 0, act: y.install(true) }]))
+                    assert.strict.deepStrictEqual([x.r, x.args.length, x.logs], [MISSING, 2, log])
+                    assert.strict.deepStrictEqual(ls(fdMissing), before)
+                }
+                //放不回(他行程剛裝好): 仍為完成, 只少了標記檔(下一次安裝重新下載一次)
+                let y = mkMissing(kind)
+                let before = ls(fdMissing)
+                let hooks = atRecheck(y.m.fp, () => fs.writeFileSync(y.m.fp, 'A'))
+                let x = await withFs({ ...hooks, copyFileSync: deny }, () => goMissing('ensure', kind, y.m, [{ code: 0 }, { code: 0 }]))
+                assert.strict.deepStrictEqual([x.r, x.args.length, x.logs], [{ kind }, 1, log])
+                assert.strict.deepStrictEqual(ls(fdMissing), [...before, path.relative(fdMissing, y.m.fp)].filter((v) => v !== path.relative(fdMissing, y.marker)).sort())
+                //刪不掉取走之檔(已有上限地重試): 再執行之安裝照常
+                let z = mkMissing(kind)
+                let opts = []
+                let w = await withFs({
+                    rmSync: (rm, fp, opt) => {
+                        opts.push(opt)
+                        deny()
+                    },
+                }, () => goMissing('ensure', kind, z.m, [{ code: 0 }, { code: 0, act: z.install(true) }]))
+                assert.strict.deepStrictEqual([w.r, w.args.length, w.logs, opts], [{ kind }, 2, log, [{ force: true, maxRetries: 5, retryDelay: 20 }]])
+                //原標記檔已取走, 故再裝者會重新下載(Playwright下載前清空該資料夾, 取走之檔隨之消失; 真CLI之驗證見api-installBudget)
+                assert.strict.deepStrictEqual(ls(path.dirname(z.marker)).filter((v) => v.startsWith('INSTALLATION_COMPLETE')).map((v) => v.replace(/-\d+$/, '')), ['INSTALLATION_COMPLETE', `INSTALLATION_COMPLETE.${process.pid}`])
+            }
+        })
+
+        it('R-PW-INSTALL 05: 取走之暫存檔與標記檔同在瀏覽器資料夾內、每次名稱不同; 其後他行程開始下載而清空資料夾者, 不拋錯、不提示, 仍再執行一次安裝', async function() {
+            let kind = 'headless-shell'
+            let takens = []
+            for (let i = 0; i < 2; i++) {
+                let { m, marker } = mkMissing(kind)
+                let x = await withFs({
+                    renameSync: (rename, from, to) => {
+                        rename(from, to)
+                        assert.strict.deepStrictEqual(from, marker)
+                        takens.push(path.relative(path.dirname(marker), to))
+                        fs.rmSync(path.dirname(marker), { recursive: true })
+                    },
+                }, () => goMissing('ensure', kind, m, [{ code: 0 }, {
+                    code: 0,
+                    act: () => {
+                        fs.mkdirSync(path.dirname(m.fp), { recursive: true })
+                        fs.writeFileSync(m.fp, '')
+                    },
+                }]))
+                assert.strict.deepStrictEqual([x.r, x.args.length, x.logs], [{ kind }, 2, []])
+            }
+            assert.strict.deepStrictEqual(takens.map((v) => v.replace(/-\d+$/, '')), [1, 2].map(() => `INSTALLATION_COMPLETE.${process.pid}`))
+            assert.strict.deepStrictEqual(new Set(takens).size, 2)
         })
 
         it('R-PW-INSTALL 05: 由執行檔路徑推得之瀏覽器資料夾不在瀏覽器目錄之下, 或名稱與種類、修訂號不符 → 任何檔皆不刪, 不再安裝, 以原訊息E_INSTALL', async function() {
@@ -946,6 +1121,50 @@ describe('unit-ensureChromium', function() {
             let { sp } = fakeSpawn([{ code: 0, out }])
             await ensureChromiumCore({ onTrace: (e) => evs.push(e) }, { spawn: sp, platform: 'win32', getManaged })
             assert.strict.deepStrictEqual(evs.filter((e) => e.type === 'install-download').map((e) => [e.name, e.revision]), items.map((e) => [e.name, String(e.revision)]))
+        })
+
+        it('觀察回調之耗時超過時限者, 以先處理到者為準: 子行程之結束先處理到 → 成功; 未結束、時限先處理到(子行程於其後才結束) → 逾時之E_INSTALL, 不改報成功(兩入口、系統相依皆同)', async function() {
+            let cell = new Int32Array(new SharedArrayBuffer(4))
+            let out = 'Downloading A (playwright a v1) from https://x\n'
+            let ways = {
+                ensure: (onTrace, deps) => ensureChromiumCore({ timeout: 10, onTrace }, deps),
+                launch: (onTrace, deps) => {
+                    let n = 0
+                    let launch = async () => {
+                        n++
+                        if (n === 1) {
+                            throw errMissing()
+                        }
+                        return 'browser'
+                    }
+                    return launchWithInstall({ headless: true }, st0({ installTimeout: 10, onTrace }), launch, { platform: 'win32', runInstall: (k, s, t) => runInstall(k, s, t, deps) })
+                },
+                deps: (onTrace, deps) => runInstall('deps', { onTrace, funLog: null }, 10, deps),
+            }
+            for (let way of Object.keys(ways)) {
+                for (let when of ['先結束', '未結束', '後結束']) {
+                    let { sp, cps } = fakeSpawn([{ out, code: 0, hang: when !== '先結束' }])
+                    let spawn = (file, ...args) => {
+                        let cp = sp(file, ...args)
+                        if (when === '後結束' && file.toLowerCase().includes('taskkill')) {
+                            //時限已處理而正在結束子行程樹時, 子行程之結束才到達
+                            cps[0].emit('close', 0, null)
+                        }
+                        return cp
+                    }
+                    let evs = []
+                    let onTrace = (e) => {
+                        evs.push(e.type)
+                        if (e.type === 'install-download') {
+                            Atomics.wait(cell, 0, 0, 40)
+                        }
+                    }
+                    let r = await ways[way](onTrace, { spawn, platform: 'win32', getManaged }).then(() => 'OK', (err) => `${err.code}|${err.message}`)
+                    let head = way === 'deps' ? 'system dependencies installation' : 'browser installation'
+                    let exp = when === '先結束' ? ['OK', 'install-done'] : [`E_INSTALL|${head} timed out`, 'install-fail']
+                    assert.strict.deepStrictEqual([r, evs], [exp[0], ['install-start', 'install-download', exp[1]]], `${way} ${when}`)
+                }
+            }
         })
 
         it('逾時(數字字串轉值後使用, K4): 以taskkill /T /F結束子行程樹(windowsHide)並E_INSTALL', async function() {
