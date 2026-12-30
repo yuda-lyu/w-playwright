@@ -2,10 +2,13 @@
 
 本檔記載當前已開發功能之最新狀態(只記現況、不寫過程;過程見 `sgud/exp/experience.md`).藍圖見 `sgud/rule/rulebook.md`.
 
-- 最近一輪(wp1920,2026-12-29,晚於 1.0.20):刪除標記檔改為先取走再核對,他行程剛寫回者放回(R-PW-INSTALL 05);替身之 `next(o)` 只於真啟動前讀一次登入守門(R-PW-ORDER、R-PW-LOGON);時限與安裝結束以先處理到者為準、`install-start` 表開始一次安裝兩項為文件更正(R-PW-BUDGET 05、R-PW-TRACE);補測試:替身本身 × 兩入口之不安裝、下載事件件數等於安裝程式輸出之列數.
-- 該輪之驗證:全套(除 `api-autoInstall`)331 passing、0 failing、1 pending(真 Chrome 案,當次使系統 Chrome 找不到);`api-autoInstall` 只跑不下載之 1 案,通過;機械變異 85 項,判殺 84,存活 1 項補斷言後重跑判殺.
-- **未驗**(自 1.0.20 起沿續):`api-autoInstall` 真下載之 4 案與 `api-realChromeGuard` 之真 Chrome 案,下次可下載、可起真 Chrome 時補跑.
-- 更早各輪之更新、驗證與全套紀錄見 `state_rounds_20261229.md`(前一次全套:2026-12-26,319 passing、0 failing、0 pending,含真下載與真 Chrome 案).版本以 `package.json` 為準;發布與 `dist` 由發布流程產製.
+- 最近一輪(fh1951,2026-12-31,晚於 1.0.21):
+  - 選項之自有鍵名為 `__proto__` 者照其他鍵處理:列入未知鍵警告、交給 playwright-core 與替身,不改變複本之原型(R-PW-SEAM).
+  - 有替身時 `launch-options` 亦於啟動函數返回之後才發出,各事件之時點寫入帳本(R-PW-TRACE).
+  - 不自動安裝之路徑,`E_BROWSER_MISSING` 之訊息只建議先呼叫 `ensureChromium(…)`(R-PW-ERR).
+  - 文件:`install-error` 之 `exitCode` 為 0 之情形;README〈同時截圖之須知〉.
+  - 驗證:`npm test` 全套 341 passing、0 failing(2026-12-31,含 `api-autoInstall` 真下載 4 案與 `api-realChromeGuard` 真 Chrome 案,無頭);改動行之機械變異 23 項:殺死 17、補案或單檔重跑後轉為殺死 5、懸置而偵測 1.
+- 更早各輪(含 wp1920)之更新、驗證與全套紀錄見 `state_rounds_20261229.md`(前一次全套:2026-12-26,319 passing、0 failing、0 pending,含真下載與真 Chrome 案).版本以 `package.json` 為準;發布與 `dist` 由發布流程產製.
 - 依賴:`playwright-core` 精確 `1.66.1`(內建 Chromium 161.0.8219.4、revision 1260;Windows 佔用:headless shell 約 323.5 MiB、完整 Chromium 約 687.1 MiB,1.65.2 時為 296.1、451.9 MiB);dev `w-package-tools`.不依 wsemi.
 
 ## 功能與帳本條目

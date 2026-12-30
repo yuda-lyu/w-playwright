@@ -282,7 +282,7 @@ function parseLaunchOpt(opt, fn) {
     }
 
     //rest, 其餘鍵原樣轉傳; Playwright內部之__testHook*鍵刪除(其__testHookSeleniumRemoteURL會改走不經ignoreDefaultArgs之Selenium路徑, F15)
-    st.rest = {}
+    st.rest = Object.create(null) //無原型: 鍵名為__proto__者亦寫成自有鍵, 而非改其原型
     for (let k of Object.keys(st.snap.keys)) {
         if (DECL_KEYS.indexOf(k) >= 0) {
             continue

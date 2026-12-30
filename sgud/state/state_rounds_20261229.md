@@ -1,7 +1,9 @@
-# 狀態之歷輪紀錄(2026-12-29 之 wp1890 以前)
+# 狀態之歷輪紀錄(2026-12-29 之 wp1920 以前)
 
-本檔為 `state.md` 檔首之歷輪紀錄,2026-12-29 逐字搬出;現況以 `state.md` 為準,只在需要某輪細節時查閱.
+本檔為 `state.md` 檔首之歷輪紀錄,2026-12-29 逐字搬出(wp1920 於 2026-12-31 搬出);現況以 `state.md` 為準,只在需要某輪細節時查閱.
 
+- 最近一輪(wp1920,2026-12-29,晚於 1.0.20):刪除標記檔改為先取走再核對,他行程剛寫回者放回(R-PW-INSTALL 05);替身之 `next(o)` 只於真啟動前讀一次登入守門(R-PW-ORDER、R-PW-LOGON);時限與安裝結束以先處理到者為準、`install-start` 表開始一次安裝兩項為文件更正(R-PW-BUDGET 05、R-PW-TRACE);補測試:替身本身 × 兩入口之不安裝、下載事件件數等於安裝程式輸出之列數.
+- 該輪之驗證:全套(除 `api-autoInstall`)331 passing、0 failing、1 pending(真 Chrome 案,當次使系統 Chrome 找不到);`api-autoInstall` 只跑不下載之 1 案,通過;機械變異 85 項,判殺 84,存活 1 項補斷言後重跑判殺.
 - 最近一輪(wp1890,2026-12-29,晚於 1.0.19):有替身時一律不安裝、登入守門改於真啟動前檢查、替身於呼叫當下取得(R-PW-SEAM、R-PW-ORDER、R-PW-LOGON);`installTimeout` 與 `ensureChromium` 之 `timeout` 為 `-0` 者無效;他領域之一般物件照收為 `opt`,不可用之 `opt` 有提示(R-PW-OPT);缺系統相依之判定改為線性耗時(R-PW-DEPS 03);`onTrace` 之 `launch-options` 增兩欄、新增 `install-download`(R-PW-TRACE);README 增〈Breaking changes〉.
 - 該輪之驗證:全套除 `api-autoInstall` 外 324 passing、0 failing、1 pending(真 Chrome 案);`api-autoInstall` 只跑不下載之一案(1 passing).**未驗**:該檔真下載之 4 案(其事件序列之比對已改為濾除 `install-download`,尚未實跑)與 `api-realChromeGuard` 之真 Chrome 案,下次可下載、可起真 Chrome 時補跑.機械變異 182 項:判殺 173、補案或重跑後轉殺 4、等價 5.
 - 最近更新:2026-12-26(受管瀏覽器裝完後核對執行檔,不在者刪除其標記檔後於剩餘時限內再裝一次,仍不在即 `E_INSTALL`,多個行程同時遇到者只下載一次;安裝之失敗訊息分辨無法啟動、下載失敗、由訊號結束;安裝之時限自呼叫時起算;`taskkill` 逾等待上限者不再等候;時間之數字字串只有明給 0 才不限;缺系統相依之判定依列首分辨命令列、瀏覽器輸出與 Playwright 之診斷;缺權限之原文增列 sudo 1.8 與 BusyBox 之 su:R-PW-INSTALL 01～05、R-PW-DEPS、R-PW-BUDGET 05、R-PW-OPT).前一項為 2026-12-25(Linux 啟動時給 `installDeps: true` 而缺系統相依者,真的安裝一次再啟動一次,同一執行緒內共用一次進行中之安裝,安裝之子行程固定 `LC_ALL=C` 並依其輸出分辨缺權限與其他原因,逾時之訊息分辨瀏覽器與系統相依,逾時後不再等候結束不了之子行程,R-PW-DEPS;R-PW-ONLY 允許清單增列 wsemi 之測試工具;同日稍早為排程第 1565 項:`playwright-core` 升至 1.66.1;內附表 disable 增 1 項,瀏覽器 revision 1260),再前為 2026-12-11(第 1041 項:升至 1.65.2),再前為 2026-11-26(排程第 636 項:新增可疊放之啟動後鉤子 `onBrowserCreated`〔R-PW-HOOK〕、安裝整體上限與常數 `INSTALL_BUDGET_MS`／`LAUNCH_HOOK_TIMEOUT_MS`〔R-PW-BUDGET〕;前一項為第 585 項:啟動預設帶 `--lang=<主機系統語系>`,R-PW-LANG;再前為第 440 項:`playwright-core` 升至 1.65.1).版本以 `package.json` 為準;發布與 `dist` 由發布流程產製.本輪未改 `package.json` 版本(發布由主控);使用端取得本項須待發布與升版.

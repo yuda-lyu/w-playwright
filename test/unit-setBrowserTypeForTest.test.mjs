@@ -6,6 +6,8 @@ import { defDisStr, defEnStr, findSwitches } from './tools/cmdline.mjs'
 import pwDefaults from '../src/pwDefaults.mjs'
 import { pwState } from '../src/_pw.mjs'
 import { cloneOpt, getOverride } from '../src/_launchCore.mjs'
+import { logonState } from '../src/_logonGuard.mjs'
+import { ensureChromiumCore } from '../src/ensureChromium.mjs'
 import { fakeSpawn } from './tools/fakeSpawn.mjs'
 import { muteSysLang } from './tools/sysLang.mjs'
 import { withReal } from './tools/withReal.mjs'
@@ -153,7 +155,7 @@ describe('unit-setBrowserTypeForTest', function() {
         }
     })
 
-    it('§2.3: 受管瀏覽器缺檔且未autoInstall → E_BROWSER_MISSING(附ensureChromium提示, 不含路徑)', async function() {
+    it('§2.3: 受管瀏覽器缺檔且未autoInstall → E_BROWSER_MISSING(附ensureChromium提示, 不含路徑); 替身本身亦不安裝, 故不提autoInstall', async function() {
         let restore = wpw.setBrowserTypeForTest({
             launch: async () => {
                 throw new Error('Executable doesn\'t exist at C:\\Users\\x\\ms-playwright\\chromium_headless_shell-1255\\chrome-headless-shell.exe')
@@ -162,7 +164,7 @@ describe('unit-setBrowserTypeForTest', function() {
         try {
             await assert.rejects(wpw.launchChromium(), (err) => {
                 assert.strict.deepStrictEqual(err.code, 'E_BROWSER_MISSING')
-                assert.strict.deepStrictEqual(err.message, 'managed browser (headless-shell) is not installed: call ensureChromium({ kind: \'headless-shell\' }) or set opt.autoInstall to true')
+                assert.strict.deepStrictEqual(err.message, 'managed browser (headless-shell) is not installed: call ensureChromium({ kind: \'headless-shell\' }) first')
                 return true
             })
             await assert.rejects(wpw.launchChromium({ headless: false }), (err) => err.code === 'E_BROWSER_MISSING' && err.message.includes('(chromium)'))
@@ -172,6 +174,40 @@ describe('unit-setBrowserTypeForTest', function() {
         finally {
             restore()
         }
+    })
+
+    it('E_BROWSER_MISSING之訊息依該路徑可行之作法: 會自動安裝之路徑(無替身)建議ensureChromium或opt.autoInstall; 不自動安裝之路徑(替身本身、next()、next(o))只建議先呼叫ensureChromium, 不論有無給autoInstall', async function() {
+        let fail = async () => {
+            throw new Error('Executable doesn\'t exist at C:\\x\\chrome.exe')
+        }
+        let hows = {
+            '替身本身': mkFake(fail),
+            'next()': mkFake((next) => next()),
+            'next(o)': mkFake((next) => next({ headless: false, autoInstall: true })),
+            '無替身': null,
+        }
+        let rs = []
+        let exps = []
+        for (let how of Object.keys(hows)) {
+            for (let entry of ['launch', 'persistent']) {
+                //無替身而給autoInstall者會實際安裝(見下一案之對照), 故只驗未給者
+                for (let opt of hows[how] ? [{ headless: false }, { headless: false, autoInstall: true }] : [{ headless: false }]) {
+                    let restore = hows[how] ? wpw.setBrowserTypeForTest(hows[how]) : () => {}
+                    let err = null
+                    try {
+                        err = await withReal(fail, () => launchBy(entry, opt)).then(() => null, (e) => e)
+                    }
+                    finally {
+                        restore()
+                    }
+                    let name = `${how} ${entry} ${JSON.stringify(opt)}`
+                    rs.push([name, err && err.code, err && err.message])
+                    exps.push([name, 'E_BROWSER_MISSING', `managed browser (chromium) is not installed: call ensureChromium({ kind: 'chromium' }) ${hows[how] ? 'first' : 'or set opt.autoInstall to true'}`])
+                }
+            }
+        }
+        assert.strict.deepStrictEqual(rs.length, 14)
+        assert.strict.deepStrictEqual(rs, exps)
     })
 
     it('替身未提供launchPersistentContext時launchChromiumPersistent → E_LAUNCH', async function() {
@@ -457,6 +493,189 @@ describe('unit-setBrowserTypeForTest', function() {
         assert.strict.deepStrictEqual(src.env.nested.B, [1, 2])
         assert.strict.deepStrictEqual(src.proxy.server, 'x')
         assert.strict.deepStrictEqual(c.logger.log, f)
+    })
+
+    it('cloneOpt: 深複製至第20層為止, 更深者以參照保留(循環參照之選項不會無窮複製)', function() {
+        //自外而內逐層比對, 回傳第一個與來源為同一物件之層數
+        let firstShared = (c, s, key) => {
+            for (let i = 0; i < 40; i++) {
+                if (c === s) {
+                    return i
+                }
+                c = c[key]
+                s = s[key]
+            }
+            return -1
+        }
+        let src = {}
+        for (let i = 0; i < 30; i++) {
+            src = { sub: src }
+        }
+        let loop = {}
+        loop.sub = loop
+        assert.strict.deepStrictEqual([firstShared(cloneOpt(src), src, 'sub'), firstShared(cloneOpt(loop), loop, 'sub')], [21, 21])
+    })
+
+    it('R-PW-OPT: 自有鍵名為__proto__者照樣為自有鍵(opt本身、env等巢狀物件; 各作法×兩入口收到者皆同), 收到之物件之原型不因輸入而變; 繼承之鍵不進入', async function() {
+        //以JSON.parse造自有之__proto__鍵(物件字面值之同名鍵為設定原型)
+        let mkOpt = () => {
+            let opt = JSON.parse('{"__proto__":{"headless":false,"inh":3},"timeout":5}')
+            opt.env = JSON.parse('{"__proto__":"configured","A":"1"}')
+            opt.proxy = JSON.parse('{"server":"x","__proto__":{"inh":1},"deep":{"__proto__":{"inh":2}},"list":[{"__proto__":{"inh":4}}]}')
+            return opt
+        }
+        let own = (o) => {
+            let d = Object.getOwnPropertyDescriptor(o, '__proto__')
+            return d ? [d.value, d.enumerable, d.writable, d.configurable] : null
+        }
+        let isPlain = (o) => Object.getPrototypeOf(o) === Object.prototype
+        let view = (o) => [
+            own(o), isPlain(o), o.headless, o.timeout, 'inh' in o,
+            own(o.env), isPlain(o.env), Object.keys(o.env),
+            own(o.proxy), isPlain(o.proxy), 'inh' in o.proxy,
+            own(o.proxy.deep), isPlain(o.proxy.deep), 'inh' in o.proxy.deep,
+            own(o.proxy.list[0]), isPlain(o.proxy.list[0]), 'inh' in o.proxy.list[0],
+        ]
+        let d = (v) => [v, true, true, true]
+        let exp = [
+            d({ headless: false, inh: 3 }), true, true, 5, false,
+            d('configured'), true, ['__proto__', 'A'],
+            d({ inh: 1 }), true, false,
+            d({ inh: 2 }), true, false,
+            d({ inh: 4 }), true, false,
+        ]
+        assert.strict.deepStrictEqual(view(wpw.getChromiumLaunchOptions(mkOpt())), exp, 'getChromiumLaunchOptions')
+        for (let entry of ['launch', 'persistent']) {
+            let got = {}
+            let real = (name) => async (_, o) => {
+                got[name] = o
+                return 'b'
+            }
+            let keep = (name, act) => ({
+                launch: (o, next) => {
+                    got[name] = o
+                    return act(next)
+                },
+                launchPersistentContext: (dir, o, next) => {
+                    got[name] = o
+                    return act(next)
+                },
+            })
+            let opt = mkOpt()
+            await withReal(real('無替身'), () => launchBy(entry, mkOpt()))
+            for (let [name, act] of [['next()', (next) => next()], ['next(o)', (next) => next(mkOpt())]]) {
+                let restore = wpw.setBrowserTypeForTest(keep('替身', act))
+                try {
+                    await withReal(real(name), () => launchBy(entry, opt))
+                }
+                finally {
+                    restore()
+                }
+            }
+            assert.strict.deepStrictEqual(Object.keys(got).sort(), ['next()', 'next(o)', '替身', '無替身'].sort())
+            for (let name of Object.keys(got)) {
+                assert.strict.deepStrictEqual(view(got[name]), exp, `${entry} ${name}`)
+            }
+            //__proto__鍵之值亦為深複本
+            assert.strict.deepStrictEqual(own(got['替身'].proxy)[0] === own(opt.proxy)[0], false)
+
+            //繼承之可列舉鍵(原型為無原型之物件者仍屬一般物件): 不進入
+            let inh = (src, base) => Object.assign(Object.create(Object.assign(Object.create(null), base)), src)
+            let restore = wpw.setBrowserTypeForTest(keep('繼承', async () => 'b'))
+            try {
+                await launchBy(entry, inh({ env: inh({ A: '1' }, { INH: '2' }) }, { headless: false, timeout: 9 }))
+            }
+            finally {
+                restore()
+            }
+            let o = got['繼承']
+            assert.strict.deepStrictEqual([o.headless, 'timeout' in o, isPlain(o), Object.keys(o.env), 'INH' in o.env, isPlain(o.env)], [true, false, true, ['A'], false, true], entry)
+        }
+    })
+
+    it('R-PW-TRACE 事件之時點: launch-options、logon-reject於啟動函數(與next(o))返回Promise之後才發出, 有無替身皆同; env-reject、version-reject、ensureChromium之install-start於返回之前發出', async function() {
+        //probe, 執行f(傳入onTrace)並記各事件發出時f是否已返回
+        let probe = async (f) => {
+            let when = '返回前'
+            let evs = []
+            let p = f((e) => evs.push(`${when} ${e.type}`))
+            when = '返回後'
+            await p.then(() => {}, () => {})
+            return evs
+        }
+        let saveVer = pwState.coreVersion
+        let sets = {
+            '': () => {},
+            'env': () => {
+                process.env.SELENIUM_REMOTE_URL = 'http://127.0.0.1:1'
+            },
+            'version': () => {
+                pwState.coreVersion = '9.9.9'
+            },
+            'logon': () => {
+                process.env.W_PLAYWRIGHT_LOGON_GUARD = '1'
+                logonState.read = () => ({ ok: true, bad: 1, locked: false })
+            },
+        }
+        let reset = () => {
+            delete process.env.SELENIUM_REMOTE_URL
+            delete process.env.W_PLAYWRIGHT_LOGON_GUARD
+            pwState.coreVersion = saveVer
+            logonState.read = null
+        }
+        let run = async (entry, how, set) => {
+            let inner = null
+            let acts = {
+                '替身': async () => 'b',
+                'next(o)': (next) => {
+                    sets[set]() //只於內層生效
+                    let r
+                    inner = probe((onTrace) => {
+                        r = next({ channel: 'chrome', onTrace })
+                        return r
+                    })
+                    return r
+                },
+            }
+            let restore = acts[how] ? wpw.setBrowserTypeForTest(mkFake(acts[how])) : () => {}
+            try {
+                return await withReal(async () => 'b', async () => {
+                    if (how !== 'next(o)') {
+                        sets[set]()
+                    }
+                    let outer = await probe((onTrace) => launchBy(entry, { channel: 'chrome', onTrace }))
+                    return inner ? await inner : outer
+                })
+            }
+            finally {
+                restore()
+                reset()
+            }
+        }
+        let save = process.env.SELENIUM_REMOTE_URL
+        delete process.env.SELENIUM_REMOTE_URL
+        try {
+            for (let entry of ['launch', 'persistent']) {
+                for (let how of ['無替身', '替身', 'next(o)']) {
+                    assert.strict.deepStrictEqual(await run(entry, how, ''), ['返回後 launch-options'], `${entry} ${how}`)
+                    assert.strict.deepStrictEqual(await run(entry, how, 'env'), ['返回前 env-reject'], `${entry} ${how}`)
+                    assert.strict.deepStrictEqual(await run(entry, how, 'version'), ['返回前 version-reject'], `${entry} ${how}`)
+                }
+                assert.strict.deepStrictEqual(await run(entry, '無替身', 'logon'), ['返回後 logon-reject'], entry)
+                assert.strict.deepStrictEqual(await run(entry, 'next(o)', 'logon'), ['返回後 launch-options', '返回後 logon-reject'], entry)
+            }
+        }
+        finally {
+            if (save !== undefined) {
+                process.env.SELENIUM_REMOTE_URL = save
+            }
+        }
+        //安裝: 開始之事件於返回前; 結果之事件於返回後, 惟起不了子行程者兩者皆於返回前
+        assert.strict.deepStrictEqual(await probe((onTrace) => ensureChromiumCore({ onTrace }, { spawn: fakeSpawn([{ code: 1 }]).sp })), ['返回前 install-start', '返回後 install-fail'])
+        let sp = () => {
+            throw new Error('spawn')
+        }
+        assert.strict.deepStrictEqual(await probe((onTrace) => ensureChromiumCore({ onTrace }, { spawn: sp })), ['返回前 install-start', '返回前 install-fail'])
     })
 
     it('onTrace: launch-options事件(不含值)', async function() {

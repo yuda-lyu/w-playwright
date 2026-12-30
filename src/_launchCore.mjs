@@ -258,7 +258,8 @@ async function launchWithInstall(o, st, launch, deps = {}) {
                 if (!st.autoInstall || noInstall) {
                     callFunLog(st.funLog, 'launch-error', Object.freeze({ fn: st.fn, code: 'E_BROWSER_MISSING' }), err)
                     let k = managedKind(o)
-                    throw makeErr('E_BROWSER_MISSING', `managed browser (${k}) is not installed: call ensureChromium({ kind: '${k}' }) or set opt.autoInstall to true`)
+                    //noInstall之路徑給autoInstall亦不安裝, 故只建議先安裝
+                    throw makeErr('E_BROWSER_MISSING', `managed browser (${k}) is not installed: call ensureChromium({ kind: '${k}' }) ${noInstall ? 'first' : 'or set opt.autoInstall to true'}`)
                 }
                 if (!installedBrowser) {
                     installedBrowser = true
@@ -303,6 +304,8 @@ async function guardLogon(st, kind) {
  * 前置檢查(②~④)並合併(⑤), 回傳{ st, merged, info }; 拒絕時拋帶code之Error
  *
  * viaFake為是否經替身(有替身之外層, 或其next(o)之內層): 是則略過④, 因替身不一定真啟動, 亦可以next(o)改啟動他種; 其真啟動前由callReal依實際之種類判定
+ *
+ * 事件之時點: ②③之拒絕(env-reject、version-reject)於啟動函數返回Promise之前同步發出; 其後恆先讓出一次執行(不論有無替身), 故logon-reject、launch-options皆於返回之後才發出
  */
 async function prepare(fn, opt, viaFake) {
 
@@ -328,9 +331,7 @@ async function prepare(fn, opt, viaFake) {
 
     //④登入守門(種類只依解析後之headless、channel、executablePath)
     let kind = browserKindOf({ headless: st.headless, channel: st.channel, executablePath: st.executablePath })
-    if (!viaFake) {
-        await guardLogon(st, kind)
-    }
+    await (viaFake ? null : guardLogon(st, kind))
 
     //⑤合併(內部缺陷時以固定詞彙E_LAUNCH失敗, 原錯誤只交funLog)
     let legacyAtMerge = legacyOf()
@@ -404,6 +405,8 @@ function callReal(st, kind, legacyAtMerge, invoke) {
 
 /**
  * 深複製選項之一般物件與陣列(替身與真BrowserType各拿各的, 替身改寫其收到之物件〔含巢狀〕不影響next()); 函數與其他物件以參照保留
+ *
+ * 只取自有可列舉之字串鍵; 鍵名為__proto__者照樣為複本之自有鍵(Object.fromEntries直接定義屬性, 不經設定原型之存取器), 複本之原型一律為Object.prototype
  */
 function cloneOpt(v, depth = 0) {
     try {
@@ -414,11 +417,7 @@ function cloneOpt(v, depth = 0) {
             return v.map((x) => cloneOpt(x, depth + 1))
         }
         if (isO1(v)) {
-            let r = {}
-            for (let k of Object.keys(v)) {
-                r[k] = cloneOpt(v[k], depth + 1)
-            }
-            return r
+            return Object.fromEntries(Object.keys(v).map((k) => [k, cloneOpt(v[k], depth + 1)]))
         }
         return v
     }

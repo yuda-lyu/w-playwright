@@ -997,7 +997,7 @@ executablePath只在等於Playwright受管之headless shell執行檔時視為hea
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="-_launchCore.mjs.html">_launchCore.mjs</a>, <a href="-_launchCore.mjs.html#line396">line 396</a>
+        <a href="-_launchCore.mjs.html">_launchCore.mjs</a>, <a href="-_launchCore.mjs.html#line397">line 397</a>
     </li></ul></dd>
     
 
@@ -1596,7 +1596,7 @@ SELENIUM_REMOTE_URL(改走不經ignoreDefaultArgs之Selenium路徑): 呼叫時�
 
             
 
-            <td class="description last"><p>輸入診斷出口函數, 標記檔刪不掉時交出原錯誤</p></td>
+            <td class="description last"><p>輸入診斷出口函數, 標記檔讀不到身分、取不走、放不回或刪不掉時以'install-error'交出原錯誤(exitCode為0); 他行程先完成所致者(ENOENT、EEXIST)不交</p></td>
         </tr>
 
     
@@ -1622,7 +1622,7 @@ SELENIUM_REMOTE_URL(改走不經ignoreDefaultArgs之Selenium路徑): 呼叫時�
 
         
 <div class="param-desc">
-    <p>回傳'installed'(執行檔已在)、'invalid'(路徑不符, 未刪)、'retry'(標記檔已刪、原本就不在、刪不掉或已放回, 可再執行一次安裝)</p>
+    <p>回傳'installed'(執行檔已在)、'invalid'(路徑不符, 未刪)、'retry'(標記檔已刪、原本就不在、讀不到身分、取不走、刪不掉、已放回或放不回, 可再執行一次安裝)</p>
 </div>
 
 
@@ -1659,13 +1659,14 @@ SELENIUM_REMOTE_URL(改走不經ignoreDefaultArgs之Selenium路徑): 呼叫時�
 <dl class="details">
     
     <dt class="tag-description">Description:</dt>
-    <dd class="tag-description"><ul class="dummy"><li><p>深複製選項之一般物件與陣列(替身與真BrowserType各拿各的, 替身改寫其收到之物件〔含巢狀〕不影響next()); 函數與其他物件以參照保留</p></li></ul></dd>
+    <dd class="tag-description"><ul class="dummy"><li><p>深複製選項之一般物件與陣列(替身與真BrowserType各拿各的, 替身改寫其收到之物件〔含巢狀〕不影響next()); 函數與其他物件以參照保留</p>
+<p>只取自有可列舉之字串鍵; 鍵名為__proto__者照樣為複本之自有鍵(Object.fromEntries直接定義屬性, 不經設定原型之存取器), 複本之原型一律為Object.prototype</p></li></ul></dd>
     
 
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="-_launchCore.mjs.html">_launchCore.mjs</a>, <a href="-_launchCore.mjs.html#line408">line 408</a>
+        <a href="-_launchCore.mjs.html">_launchCore.mjs</a>, <a href="-_launchCore.mjs.html#line411">line 411</a>
     </li></ul></dd>
     
 
@@ -2539,7 +2540,7 @@ await wpw.ensureChromium({ kind: 'chromium' }) //安裝完整Chromium(有頭或c
                 </td>
             
 
-            <td class="description last"><p>輸入診斷出口函數(label, safe, detail): 'warn'、'install-output'(子行程輸出)、'install-error'(無法啟動安裝, 或標記檔刪不掉之原錯誤)</p></td>
+            <td class="description last"><p>輸入診斷出口函數(label, safe, detail): 'warn'、'install-output'(子行程輸出)、'install-error'({ kind, exitCode }與原錯誤: 無法啟動安裝者exitCode為-1; 標記檔讀不到身分、取不走、放不回或刪不掉者為0, 不因此失敗)</p></td>
         </tr>
 
     
@@ -2994,7 +2995,7 @@ await wpw.ensureChromium({ kind: 'chromium' }) //安裝完整Chromium(有頭或c
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="-_launchCore.mjs.html">_launchCore.mjs</a>, <a href="-_launchCore.mjs.html#line368">line 368</a>
+        <a href="-_launchCore.mjs.html">_launchCore.mjs</a>, <a href="-_launchCore.mjs.html#line369">line 369</a>
     </li></ul></dd>
     
 
@@ -6295,7 +6296,7 @@ console.log(info.tableMatch, info.systemLang, info.systemChrome.version)
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="-_launchCore.mjs.html">_launchCore.mjs</a>, <a href="-_launchCore.mjs.html#line289">line 289</a>
+        <a href="-_launchCore.mjs.html">_launchCore.mjs</a>, <a href="-_launchCore.mjs.html#line290">line 290</a>
     </li></ul></dd>
     
 
@@ -9267,7 +9268,7 @@ await context.close()</code></pre>
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="-_launchCore.mjs.html">_launchCore.mjs</a>, <a href="-_launchCore.mjs.html#line359">line 359</a>
+        <a href="-_launchCore.mjs.html">_launchCore.mjs</a>, <a href="-_launchCore.mjs.html#line360">line 360</a>
     </li></ul></dd>
     
 
@@ -10925,13 +10926,14 @@ finally {
     
     <dt class="tag-description">Description:</dt>
     <dd class="tag-description"><ul class="dummy"><li><p>前置檢查(②~④)並合併(⑤), 回傳{ st, merged, info }; 拒絕時拋帶code之Error</p>
-<p>viaFake為是否經替身(有替身之外層, 或其next(o)之內層): 是則略過④, 因替身不一定真啟動, 亦可以next(o)改啟動他種; 其真啟動前由callReal依實際之種類判定</p></li></ul></dd>
+<p>viaFake為是否經替身(有替身之外層, 或其next(o)之內層): 是則略過④, 因替身不一定真啟動, 亦可以next(o)改啟動他種; 其真啟動前由callReal依實際之種類判定</p>
+<p>事件之時點: ②③之拒絕(env-reject、version-reject)於啟動函數返回Promise之前同步發出; 其後恆先讓出一次執行(不論有無替身), 故logon-reject、launch-options皆於返回之後才發出</p></li></ul></dd>
     
 
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="-_launchCore.mjs.html">_launchCore.mjs</a>, <a href="-_launchCore.mjs.html#line307">line 307</a>
+        <a href="-_launchCore.mjs.html">_launchCore.mjs</a>, <a href="-_launchCore.mjs.html#line310">line 310</a>
     </li></ul></dd>
     
 
@@ -11886,7 +11888,7 @@ finally {
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="-_launchCore.mjs.html">_launchCore.mjs</a>, <a href="-_launchCore.mjs.html#line434">line 434</a>
+        <a href="-_launchCore.mjs.html">_launchCore.mjs</a>, <a href="-_launchCore.mjs.html#line433">line 433</a>
     </li></ul></dd>
     
 
@@ -11971,7 +11973,7 @@ finally {
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="-_launchCore.mjs.html">_launchCore.mjs</a>, <a href="-_launchCore.mjs.html#line464">line 464</a>
+        <a href="-_launchCore.mjs.html">_launchCore.mjs</a>, <a href="-_launchCore.mjs.html#line463">line 463</a>
     </li></ul></dd>
     
 
@@ -13283,7 +13285,7 @@ finally {
 <br class="clear">
 
 <footer>
-    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Tue Dec 29 2026 15:00:21 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
+    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Thu Dec 31 2026 03:32:09 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
 </footer>
 
 <script>prettyPrint();</script>

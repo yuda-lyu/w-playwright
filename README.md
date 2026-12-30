@@ -69,7 +69,7 @@ npm i w-playwright
 2. **受管瀏覽器之取得**(無頭預設用之 headless shell;有頭或 `channel: 'chromium'` 用之完整 Chromium):由本套件所依之 playwright-core 下載,請用 `await wpw.ensureChromium()`(headless shell)或 `await wpw.ensureChromium({ kind: 'chromium' })`(完整 Chromium);或啟動時給 `autoInstall: true`(缺檔時安裝一次再啟動)。**自動安裝預設關**:未安裝而啟動即 `E_BROWSER_MISSING`。**不要用 `npx playwright install`**(依賴樹中他版被提升時會下載到不同版本之瀏覽器)。
    - 下載由 Playwright 自其 CDN(`cdn.playwright.dev`)取得;其完整性檢查為檔案大小(Content-Length)、解壓與標記檔,**無雜湊校驗**(1.66.1 `lib/coreBundle.js` 讀碼),與自有套件之〈外部執行檔〉規格不同(該規格對 Playwright 自管之瀏覽器加註例外)。
    - 安裝子行程以 `process.execPath` 執行本套件所依之 `playwright-core/cli.js install --no-remove …`,隱藏視窗;`--no-remove` 使本機其他 Playwright 版本之瀏覽器不被移除。
-   - **標記檔在而執行檔不在者**(執行檔被刪、離線複製漏檔):Playwright 只看瀏覽器資料夾內之標記檔 `INSTALLATION_COMPLETE`,有即略過下載。本套件於安裝結束後核對該種類之執行檔,不在者刪除該標記檔(只刪此一檔),於剩餘時限內再執行一次安裝(重新下載);仍不在者 reject `E_INSTALL`,不再啟動。多個行程同時遇到此情形時,由 Playwright 之安裝目錄鎖協調而只下載一次,先裝好者不會被刪除重裝:刪除時先以改名取走標記檔再核對,執行檔已由他行程裝好,或該標記檔為他行程剛寫回者,放回原處(該處已有新檔者不覆寫);惟取走至放回之瞬間恰有他行程開始安裝或正寫入標記檔者,該行程可能重新下載一次。標記檔取不走、放不回或刪不掉者(如無寫入權限)之原錯誤交 `funLog('install-error')`,不另拋錯;本行程於途中被結束者,至多使下一次安裝重新下載一次。`ensureChromium` 與 `autoInstall` 相同。
+   - **標記檔在而執行檔不在者**(執行檔被刪、離線複製漏檔):Playwright 只看瀏覽器資料夾內之標記檔 `INSTALLATION_COMPLETE`,有即略過下載。本套件於安裝結束後核對該種類之執行檔,不在者刪除該標記檔(只刪此一檔),於剩餘時限內再執行一次安裝(重新下載);仍不在者 reject `E_INSTALL`,不再啟動。多個行程同時遇到此情形時,由 Playwright 之安裝目錄鎖協調而只下載一次,先裝好者不會被刪除重裝:刪除時先以改名取走標記檔再核對,執行檔已由他行程裝好,或該標記檔為他行程剛寫回者,放回原處(該處已有新檔者不覆寫);惟取走至放回之瞬間恰有他行程開始安裝或正寫入標記檔者,該行程可能重新下載一次。標記檔讀不到身分(修改時間與大小)、取不走、放不回或刪不掉者(如無寫入權限)之原錯誤交 `funLog('install-error')`,不另拋錯;本行程於途中被結束者,至多使下一次安裝重新下載一次。`ensureChromium` 與 `autoInstall` 相同。
    - 受管瀏覽器之安裝不共用:同時需要者各起一個安裝子行程,由 Playwright 之安裝目錄鎖協調,後到者等先到者裝完即不再下載;先到者失敗而釋鎖後,後到者接著嘗試。
    - **已安裝時 `ensureChromium` 仍每次起一個安裝子行程**(由 Playwright 判定已裝而不下載),並於瀏覽器目錄之 `.links` 內寫入一個記錄 playwright-core 位置之小檔;啟動時給 `autoInstall: true` 者只在缺檔時才安裝。瀏覽器目錄為唯讀,或不想每次多一個子行程者,改用後者。
    - **安裝有整體上限**(`INSTALL_BUDGET_MS`,15 分鐘):`autoInstall` 與 `ensureChromium` 預設皆受此限,自呼叫時起算(含 `onTrace` 回調所花時間),逾時即結束安裝子行程樹並 reject `E_INSTALL`(見〈安裝預算與建議之 before 時限〉)。時限到期與安裝結束以本套件先處理到者為準:先處理到安裝成功結束者以成功回報,即使回調已用完時限;`onTrace`、`funLog` 之回調同步占住執行緒而超過時限者,安裝於其間完成亦可能以逾時回報,再呼叫一次即因已安裝而不重新下載。回調請儘快返回。
@@ -140,6 +140,19 @@ test()
     })
 ```
 
+### 同時截圖之須知
+
+同一個 `context` 之各頁為同一個視窗之分頁。其中一頁截圖期間,他頁關閉或設定視窗大小(`page.setViewportSize`)時,完整版 Chrome／Chromium(138、161 實測)可能回傳以視窗大小重複拼貼之圖而不報錯;headless shell(161)未觀察到。須同時截圖者,每頁各用自己之 `context`(`browser.newPage()` 即是),不要在同一個 `context` 內一邊截圖一邊開關頁面:
+
+```alias
+let pages = await Promise.all(urls.map(() => browser.newPage())) //每頁各有自己之context
+await Promise.all(pages.map(async (page, i) => {
+    await page.goto(urls[i])
+    await page.screenshot({ path: `${i}.png`, fullPage: true })
+    await page.close()
+}))
+```
+
 ## API
 
 | 函數 | 回傳 | 失敗通道 |
@@ -165,7 +178,7 @@ test()
 | `E_ENV` | `PWDEBUG` 為 inspector 模式、`SELENIUM_REMOTE_URL` 有值 |
 | `E_PW_VERSION` | 實裝 playwright-core ≠ 內附表 |
 | `E_LOGON_GUARD` | 登入守門開啟且錯誤密碼次數 ≥1、帳號已鎖或讀不到 |
-| `E_BROWSER_MISSING` | 受管瀏覽器缺檔且未 `autoInstall`(訊息附 `ensureChromium` 用法) |
+| `E_BROWSER_MISSING` | 受管瀏覽器缺檔且未 `autoInstall`(訊息附 `ensureChromium` 用法);有 `setBrowserTypeForTest` 之替身時不論有無 `autoInstall`(訊息只建議先呼叫 `ensureChromium`) |
 | `E_LAUNCH_TIMEOUT`／`E_LAUNCH` | Playwright 啟動逾時／其他失敗(含自動安裝後仍缺檔、系統通道缺檔) |
 | `E_INSTALL` | 安裝失敗、無法啟動、逾時,或裝完而執行檔不在(訊息見下表) |
 | `E_LAUNCH_HOOK` | `onBrowserCreated` 之鉤子拋錯或 reject(瀏覽器已先關閉;訊息固定為 `browser launch hook failed`,不附原錯誤) |
@@ -180,13 +193,15 @@ test()
 | 逾整體上限(子行程樹已結束;共用之安裝與經 sudo 安裝者之例外見〈Installation〉) | `browser installation timed out` | `system dependencies installation timed out` |
 | 裝完而執行檔不在(再裝後仍不在) | `browser installation finished but the browser executable is missing (the INSTALLATION_COMPLETE marker exists)` | — |
 
-對外錯誤只含固定詞彙(與版本號),不附 Playwright 之原錯誤(其 `<launching>` 紀錄含完整命令列與設定檔路徑);原錯誤只交呼叫端自給之 `opt.funLog('launch-error', { fn, code }, 原錯誤)`。`funLog` 之其他標籤:`'warn'`(提示)、`'hook-error'`(`{ fn, index, code }` 與鉤子之原錯誤)、`'install-output'`(安裝子行程之輸出)、`'install-error'`(`{ kind, exitCode }` 與原錯誤;無法啟動安裝者 `exitCode` 為 `-1`,標記檔刪不掉者為 `0`)。`funLog`、`onTrace` 皆同步呼叫,拋錯與 rejection 一律忽略。
+對外錯誤只含固定詞彙(與版本號),不附 Playwright 之原錯誤(其 `<launching>` 紀錄含完整命令列與設定檔路徑);原錯誤只交呼叫端自給之 `opt.funLog('launch-error', { fn, code }, 原錯誤)`。`funLog` 之其他標籤:`'warn'`(提示)、`'hook-error'`(`{ fn, index, code }` 與鉤子之原錯誤)、`'install-output'`(安裝子行程之輸出)、`'install-error'`(`{ kind, exitCode }` 與原錯誤;無法啟動安裝者 `exitCode` 為 `-1`,標記檔讀不到身分、取不走、放不回或刪不掉者為 `0`,後者不因此失敗)。`funLog`、`onTrace` 皆同步呼叫,拋錯與 rejection 一律忽略。
 
 `onTrace` 事件(凍結物件 `{ type, ... }`,不含輸入值):`launch-options`(`fn`、`nArgs`、`nDisable`、`nEnable`、`tableMatch`、`kind`、`autoInstall`、`installDeps`;後兩者為檢測後之值,不轉傳給 Playwright 或替身,使用端之接線測試由此核對)、`env-reject`(`env`)、`version-reject`(`coreVersion`、`tableVersion`)、`logon-reject`(`fn`、`kind`;前置檢查與真啟動前之重讀皆發)、`install-start`／`install-done`(`kind`;前者表示開始一次安裝,安裝程式檔不存在或讀不到者不起子行程,隨即 `install-fail`)、`install-join`(`kind`;加入進行中之系統相依安裝,不另起安裝,取代 `install-start`)、`install-download`(`kind`、`name`、`revision`;受管瀏覽器之安裝每開始下載一個項目一件,Playwright 重試下載時再發一件,已安裝而不下載者無此事件;由 Playwright 之輸出認得,環境變數 `npm_config_loglevel` 為 `silent`、`error`、`warn` 時 Playwright 不印,即無此事件)、`install-fail`(`kind`、`exitCode`;逾時、無法啟動、由訊號結束者為 `-1`;受管瀏覽器裝完而執行檔不在者為 `0`,其後再裝者另有一次 `install-start`,執行檔於其間已由他行程裝好者則無後續事件而成功)、`browser-hook`(`fn`、`index`;每個鉤子完成後)、`browser-hook-failed`(`fn`、`index`、`code`)。
 
+事件發出之時點:`env-reject`、`version-reject` 與 `ensureChromium` 之第一個 `install-start`(起不了安裝子行程者含其 `install-fail`)於函數返回 Promise **之前**同步發出;`launch-options`、`logon-reject` 與其餘事件於返回**之後**才發出,有無 `setBrowserTypeForTest` 之替身皆同,故可於取得 Promise 之後才備妥收集 `launch-options` 之處。
+
 `setBrowserTypeForTest(fake)`:同一行程內以替身取代本套件所呼叫之 BrowserType(使用端之 src 與測試皆經主檔,同時生效),回還原函數;不對外提供原始 BrowserType。替身收到**合併後**之選項:`fake.launch(mergedOpt, next)`、`fake.launchPersistentContext(userDataDir, mergedOpt, next)`(以原 `fake` 為 `this`;方法只讀一次);`next()` 以同一份合併後選項(深複本,替身改寫其收到之物件不影響)呼叫真 Playwright(包裝真啟動以掛頁面鉤子者用之),`next(o)` 對 `o` 重走完整流程(環境、版本、合併、真啟動前之登入守門)後呼叫真 Playwright;`next` 內之本套件錯誤(如 `E_ENV`)原樣往外。替身之拋錯依真啟動之規則轉為固定詞彙錯誤。多次設定時最後設定且未還原者生效,還原不必依序。依賴樹有兩份本套件時只作用於呼叫者那一份,使用端之接線測試須斷言替身確被呼叫。
 
-- **有替身時一律不安裝**:替身本身與其 `next()`、`next(o)` 之真啟動皆然,`autoInstall`、`installDeps` 不生效;缺檔為 `E_BROWSER_MISSING`,缺 Linux 系統相依為 `E_LAUNCH`。測試要經 `next()` 真啟動者,先 `await wpw.ensureChromium()`。
+- **有替身時一律不安裝**:替身本身與其 `next()`、`next(o)` 之真啟動皆然,`autoInstall`、`installDeps` 不生效;缺檔為 `E_BROWSER_MISSING`(訊息為 `managed browser (<種類>) is not installed: call ensureChromium({ kind: '<種類>' }) first`),缺 Linux 系統相依為 `E_LAUNCH`。測試要經 `next()` 真啟動者,先 `await wpw.ensureChromium()`。
 - **登入守門只在真啟動前檢查**:有替身時略過前置檢查,於 `next()`、`next(o)` 真啟動前依實際啟動之種類判定一次(先有 `launch-options` 事件,被拒者其後為 `logon-reject`);替身不呼叫 `next` 者不受守門影響(開啟守門之環境內,接線測試不會因錯誤密碼次數而被拒)。
 - **替身於呼叫 `launchChromium`／`launchChromiumPersistent` 當下取得**(與 `opt`、`onBrowserCreated` 之鉤子同時),之後才設定或還原者不影響該次啟動。
 - **`next(o)` 之 `--disable-features` 項目順序可與替身所收到者不同**:替身收到之合併串再給 `next(o)` 時,其各項視為呼叫端自給而重新合併(排序、去重),集合不變。測試請比對集合,不對整個字串或參數順序作逐字斷言。
@@ -266,6 +281,16 @@ let r = await readBadPassword() //{ ok, bad, locked }; 非Windows或讀不到時
 ```
 
 ## Breaking changes
+
+**有替身時之事件時點與缺檔訊息,選項內名為 `__proto__` 之自有鍵**(晚於 1.0.21)
+
+未用 `setBrowserTypeForTest`,且選項內沒有名為 `__proto__` 之自有鍵者,結果與事件不變。
+
+| 項目 | 改前 | 改後 | 使用端該怎麼改 |
+|---|---|---|---|
+| 有替身時 `launch-options` 事件之時點(含 `next(o)` 之內層) | 啟動函數返回 Promise 之前同步發出 | 返回之後才發出(與無替身者相同);事件之順序與內容不變 | 於呼叫啟動之後、`await` 之前即讀取所收集之事件者,改於 `await` 之後讀取 |
+| 替身本身、`next()`、`next(o)` 缺受管瀏覽器時 `E_BROWSER_MISSING` 之訊息 | `… call ensureChromium({ kind: '<種類>' }) or set opt.autoInstall to true` | `… call ensureChromium({ kind: '<種類>' }) first`(此路徑不自動安裝);`code` 不變 | 比對訊息全文者依此調整;建議改比對 `code` |
+| `opt` 或其巢狀物件(如 `env`)有名為 `__proto__` 之自有鍵(如 `JSON.parse` 所得) | `opt` 本身者不轉傳;巢狀物件者替身與其 `next()` 收不到 | 同其他鍵,照樣轉傳為自有鍵 | 不需改 |
 
 **替身之 `next(o)` 只讀一次登入守門,安裝時不誤刪他行程剛寫回之標記檔**(晚於 1.0.20)
 

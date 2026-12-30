@@ -10,7 +10,7 @@ import { setSysLang, setSysLangThrow, setNoIntl } from './tools/sysLang.mjs'
 //unit-lang: 啟動語系預設(R-PW-LANG; 排程第585項): Chromium 159起不再繼承主機系統語系(應用程式語系預設en-US, generic字族隨之改變),
 //本套件於呼叫端未給--lang時, 命令列補恰一個--lang=<主機系統語系>(Intl.DateTimeFormat().resolvedOptions().locale), 呼叫端可覆寫(args、opt.lang)或關閉(opt.lang:false); 不啟動瀏覽器
 //真瀏覽器之語系與字型實測見api-lang; 真命令列見api-pwDrift
-//每條斷言註明對應之規則(R-PW-LANG 01~09, 見sgud/rule/rulebook.md)與派工之〈主控已定〉
+//每條斷言註明對應之規則(R-PW-LANG 01~09, 見sgud/rule/rulebook_args.md)與派工之〈主控已定〉
 
 
 let g = (opt) => wpw.getChromiumLaunchOptions(opt)

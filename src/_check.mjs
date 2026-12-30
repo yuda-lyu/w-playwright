@@ -149,7 +149,7 @@ function snapshotOpt(opt) {
     catch (err) {
         return { ok: false, keys: {} }
     }
-    let keys = {}
+    let keys = Object.create(null) //無原型: 鍵名為__proto__者亦寫成自有鍵, 而非改其原型
     for (let k of names) {
         if (typeof k !== 'string') {
             continue
