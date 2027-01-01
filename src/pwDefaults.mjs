@@ -3,6 +3,9 @@
 //升版流程(如第440項): 改package.json之playwright-core精確版本 → 本套件api-pwDrift轉紅並印出新清單 → 人工更新本檔 → 全套測試綠(含api-realChromeGuard實際通過) → 發布
 //本檔不由腳本產生(dspec自有套件之發布與建置腳本規則1)
 
+import deepFreeze from './_deepFreeze.mjs'
+
+
 let pwDefaults = {
 
     //version, 本表對應之playwright-core精確版本, 執行期實裝版本不同即拒絕啟動(E_PW_VERSION)
@@ -66,16 +69,7 @@ let pwDefaults = {
 }
 
 
-//deepFreeze, 內附表不可被改寫
-function deepFreeze(o) {
-    for (let k of Object.keys(o)) {
-        let v = o[k]
-        if (v !== null && typeof v === 'object') {
-            deepFreeze(v)
-        }
-    }
-    return Object.freeze(o)
-}
+//內附表不可被改寫
 deepFreeze(pwDefaults)
 
 

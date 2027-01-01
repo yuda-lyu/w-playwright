@@ -1,7 +1,13 @@
-# 狀態之歷輪紀錄(2026-12-29 之 wp1920 以前)
+# 狀態之歷輪紀錄(2026-12-31 之 fh1951 以前)
 
-本檔為 `state.md` 檔首之歷輪紀錄,2026-12-29 逐字搬出(wp1920 於 2026-12-31 搬出);現況以 `state.md` 為準,只在需要某輪細節時查閱.
+本檔為 `state.md` 檔首之歷輪紀錄,2026-12-29 逐字搬出(wp1920 於 2026-12-31、fh1951 於 2027-01-01 搬出);現況以 `state.md` 為準,只在需要某輪細節時查閱.
 
+- 最近一輪(fh1951,2026-12-31,晚於 1.0.21):
+  - 選項之自有鍵名為 `__proto__` 者照其他鍵處理:列入未知鍵警告、交給 playwright-core 與替身,不改變複本之原型(R-PW-SEAM).
+  - 有替身時 `launch-options` 亦於啟動函數返回之後才發出,各事件之時點寫入帳本(R-PW-TRACE).
+  - 不自動安裝之路徑,`E_BROWSER_MISSING` 之訊息只建議先呼叫 `ensureChromium(…)`(R-PW-ERR).
+  - 文件:`install-error` 之 `exitCode` 為 0 之情形;README〈同時截圖之須知〉.
+  - 驗證:`npm test` 全套 341 passing、0 failing(2026-12-31,含 `api-autoInstall` 真下載 4 案與 `api-realChromeGuard` 真 Chrome 案,無頭);改動行之機械變異 23 項:殺死 17、補案或單檔重跑後轉為殺死 5、懸置而偵測 1.
 - 最近一輪(wp1920,2026-12-29,晚於 1.0.20):刪除標記檔改為先取走再核對,他行程剛寫回者放回(R-PW-INSTALL 05);替身之 `next(o)` 只於真啟動前讀一次登入守門(R-PW-ORDER、R-PW-LOGON);時限與安裝結束以先處理到者為準、`install-start` 表開始一次安裝兩項為文件更正(R-PW-BUDGET 05、R-PW-TRACE);補測試:替身本身 × 兩入口之不安裝、下載事件件數等於安裝程式輸出之列數.
 - 該輪之驗證:全套(除 `api-autoInstall`)331 passing、0 failing、1 pending(真 Chrome 案,當次使系統 Chrome 找不到);`api-autoInstall` 只跑不下載之 1 案,通過;機械變異 85 項,判殺 84,存活 1 項補斷言後重跑判殺.
 - 最近一輪(wp1890,2026-12-29,晚於 1.0.19):有替身時一律不安裝、登入守門改於真啟動前檢查、替身於呼叫當下取得(R-PW-SEAM、R-PW-ORDER、R-PW-LOGON);`installTimeout` 與 `ensureChromium` 之 `timeout` 為 `-0` 者無效;他領域之一般物件照收為 `opt`,不可用之 `opt` 有提示(R-PW-OPT);缺系統相依之判定改為線性耗時(R-PW-DEPS 03);`onTrace` 之 `launch-options` 增兩欄、新增 `install-download`(R-PW-TRACE);README 增〈Breaking changes〉.

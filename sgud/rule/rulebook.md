@@ -13,12 +13,12 @@
 |---|---|---|
 | `rulebook.md`(本檔) | 總說明、子行程隱藏視窗、不依 wsemi、真瀏覽器之守門驗證、全庫盤點規則(使用端)、測試檔對照、破壞性變更紀錄 | R-PW-HIDE、R-PW-NOWSEMI、R-PW-REAL、R-PW-ONLY、R-PW-WIRING、〈三、測試檔對照〉、〈四、破壞性變更紀錄〉 |
 | `rulebook_args.md` | `--disable-features` 等功能開關之合併、啟動語系預設(`opt.lang`)、內附表與 playwright-core 版本比對 | R-PW-MERGE、R-PW-LANG、R-PW-TABLE |
-| `rulebook_runtime.md` | 環境拒絕、兩入口同一順序、輸入檢測、錯誤契約、`onTrace`／`funLog`、執行期登入守門、測試接縫(替身)、啟動後鉤子 `onBrowserCreated` | R-PW-ENV、R-PW-ORDER、R-PW-OPT、R-PW-ERR、R-PW-TRACE、R-PW-LOGON、R-PW-SEAM、R-PW-HOOK |
+| `rulebook_runtime.md` | 環境拒絕、兩入口同一順序、輸入檢測、錯誤契約、`onTrace`／`funLog`、執行期登入守門、測試接縫(替身、一律拒絕)、相對路徑之定案、不等結果之回調、限時關閉、啟動後鉤子 `onBrowserCreated` | R-PW-ENV、R-PW-ORDER、R-PW-OPT、R-PW-ERR、R-PW-TRACE、R-PW-LOGON、R-PW-SEAM、R-PW-DENY、R-PW-ABSPATH、R-PW-NOWAIT、R-PW-CLOSE、R-PW-HOOK |
 | `rulebook_install.md` | 受管瀏覽器之取得(`autoInstall`)、啟動時安裝 Linux 系統相依(`installDeps`)、安裝預算與建議時限 | R-PW-INSTALL、R-PW-DEPS、R-PW-BUDGET |
 
 ## 一、套件內規則
 
-本節之 R-PW-MERGE、R-PW-LANG、R-PW-TABLE、R-PW-ENV、R-PW-ORDER、R-PW-OPT、R-PW-ERR、R-PW-TRACE、R-PW-INSTALL、R-PW-DEPS、R-PW-LOGON、R-PW-SEAM、R-PW-HOOK、R-PW-BUDGET 已分冊,所在之檔見〈分冊索引〉.
+本節之 R-PW-MERGE、R-PW-LANG、R-PW-TABLE、R-PW-ENV、R-PW-ORDER、R-PW-OPT、R-PW-ERR、R-PW-TRACE、R-PW-INSTALL、R-PW-DEPS、R-PW-LOGON、R-PW-SEAM、R-PW-DENY、R-PW-ABSPATH、R-PW-NOWAIT、R-PW-CLOSE、R-PW-HOOK、R-PW-BUDGET 已分冊,所在之檔見〈分冊索引〉.
 
 ### R-PW-HIDE 子行程隱藏視窗(全域 §8.3)
 
@@ -56,6 +56,8 @@ rg -n --glob '**/package.json' --glob '!**/node_modules/**' "\"playwright(-core)
 ### R-PW-WIRING 使用端之接線測試(設計 §8.4、F21;role-coder-for-test §1 第 6 條)
 
 - 規則:每個使用端至少一個接線測試,以 `wpw.setBrowserTypeForTest` 斷言其**每個**啟動點送出之選項含守門(`args` 最後一個元素為合併之 `--disable-features` 且含 `AutofillAiWalletPrivatePasses`;恰一串),並**斷言替身之呼叫次數 >0**(依賴樹有兩份 w-playwright 時替身只作用於測試所引用之一份,未斷言即可能空過);多個啟動點者先收斂為單一內部啟動點(如 w-flowchart 之 10 站點);注入式設計之自有注入者亦同(注入 `wpw.launchChromium`).至少一案不用替身(真啟動 headless shell)或以 `next()` 走真路徑.
+- **斷言之寫法**:一行 `assert.deepStrictEqual(收到者, wpw.getChromiumLaunchOptions(應給之選項))` 即可涵蓋守門、語系與合併之順序,不必各自拆解 `args`(以 10 種寫錯之選項驗過,皆轉紅).相對路徑之路徑鍵收到者為絕對路徑(R-PW-ABSPATH),`應給之選項` 內須給絕對路徑.本套件不另提供斷言函數.
+- 現況(2027-01-01 盤點):依本套件之使用端 27 個,18 個已有接線測試,9 個沒有.
 - 替身會呼叫 `next()` 者,**先檢查收到之 `channel`、`executablePath`、`headless`,不合預期即拋錯而不呼叫 `next()`**:啟動點之選項寫錯(或變異植入)時,`next()` 會真的啟動安裝版之 Chrome 或開出視窗,事後斷言已來不及.`autoInstall`、`installDeps` 不轉傳給替身,由 `onTrace` 之 `launch-options` 核對.
 - `next(o)` 會重新合併,`--disable-features` 之項目順序可與替身所收者不同(集合不變):斷言比對集合,不對整串或參數順序作逐字比對.啟動點在子行程內者,以 `node --import <預載模組>` 於該子行程內設替身.
 - 盤點:各使用端之啟動點全集以 `rg -n "wpw\.(launchChromium|launchChromiumPersistent)\(" <該套件>/src` 列出,與其接線測試之斷言逐點對照;另逐點植入變異(改為不經 wpw 之寫法)確認有測試轉紅.
@@ -76,6 +78,10 @@ rg -n --glob '**/package.json' --glob '!**/node_modules/**' "\"playwright(-core)
 | 安裝預算與建議時限(`installBudget.mjs`、`opt.installTimeout`、`getChromiumLaunchOptions.mjs` 之 `SELF_KEYS`) | `unit-installBudget`、`api-installBudget`、`unit-mergeFeatures`、`unit-ensureChromium`、`unit-pkg` |
 | 登入守門(`_logonGuard.mjs`、`readBadPassword.wsf`) | `unit-logonGuard`、`api-realChromeGuard` |
 | 系統 Chrome(`_findChrome.mjs`、`findSystemChrome.mjs`、`getPlaywrightInfo.mjs`) | `unit-findSystemChrome`、`unit-mergeFeatures` F19 |
+| 路徑之定案(`_absPath.mjs`、`launchChromiumPersistent.mjs`、`_launchCore.mjs` 之 `prepare`) | `unit-absPath`、`unit-setBrowserTypeForTest` |
+| 一律拒絕啟動(`denyBrowserForTest.mjs`、`_launchCore.mjs` 之 `getOverride`、`getDenial`) | `unit-denyBrowserForTest`、`unit-setBrowserTypeForTest` |
+| 不等結果之回調(`_check.mjs` 之 `callNoWait`) | `unit-callNoWait`、`unit-opt`、`unit-setBrowserTypeForTest` |
+| 限時關閉(`getBrowserPid.mjs`、`closeBrowser.mjs`、`_browserProc.mjs`、`_install.mjs` 之 `killTree`) | `unit-closeBrowser`、`api-closeBrowser`(真 headless shell)、`unit-installBudget` |
 | 依賴、匯出、子行程隱藏 | `unit-pkg` |
 | Playwright 升版 | 全套(`api-pwDrift` 先紅) |
 
@@ -90,3 +96,4 @@ rg -n --glob '**/package.json' --glob '!**/node_modules/**' "\"playwright(-core)
 - 2026-12-29(晚於 1.0.19;改前、改後與使用端之改法見 README〈Breaking changes〉):①有替身時 `next()`、`next(o)` 之真啟動不再安裝(原只有替身本身不安裝).②有替身時登入守門改於真啟動前才檢查.③替身於呼叫當下取得.④`installTimeout`、`ensureChromium` 之 `timeout` 為數字 `-0` 者無效而用預設.⑤他領域之一般物件照收為 `opt`;不可用之 `opt` 於其自有之 `debug` 為 `true` 時有提示.⑥`onTrace`:`launch-options` 增 `autoInstall`、`installDeps`,增 `install-download`,真啟動前之重讀拒絕亦發 `logon-reject`.
 - 2026-12-29(晚於 1.0.20;見 README〈Breaking changes〉):①登入守門開啟時,替身之 `next(o)` 由讀兩次改為只於真啟動前讀一次,內層事件由 `logon-reject` 改為 `launch-options` → `logon-reject`(與 `next()` 相同).②刪除標記檔之際他行程恰好裝好者,標記檔放回且不再安裝(原可能刪掉該標記檔並多起一次安裝).
 - 2026-12-31(晚於 1.0.21;見 README〈Breaking changes〉):①有替身時 `launch-options` 改於啟動函數返回之後才發出(與無替身者一致;順序與內容不變).②不自動安裝之路徑(替身本身、`next()`、`next(o)`)之 `E_BROWSER_MISSING` 訊息不再提 `opt.autoInstall`;`code` 不變.③選項內名為 `__proto__` 之自有鍵照樣轉傳為自有鍵(原遺失).
+- 2027-01-01(晚於 1.0.22;見 README〈Breaking changes〉):①`userDataDir` 與選項內之路徑鍵以呼叫當下之工作目錄轉為絕對路徑;替身收到者亦為絕對.②`onTrace`、`funLog` 回傳只有 `then` 之物件者不再呼叫其 `then`.③新增 `denyBrowserForTest`、`getBrowserPid`、`closeBrowser` 與錯誤碼 `E_BROWSER_DENIED`;主檔匯出由 8 個函數＋2 個常數增為 11 個函數＋2 個常數(`unit-pkg` 已改).

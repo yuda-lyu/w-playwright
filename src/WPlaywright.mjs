@@ -5,7 +5,10 @@ import ensureChromium from './ensureChromium.mjs'
 import findSystemChrome from './findSystemChrome.mjs'
 import getPlaywrightInfo from './getPlaywrightInfo.mjs'
 import setBrowserTypeForTest from './setBrowserTypeForTest.mjs'
+import denyBrowserForTest from './denyBrowserForTest.mjs'
 import onBrowserCreated from './onBrowserCreated.mjs'
+import getBrowserPid from './getBrowserPid.mjs'
+import closeBrowser from './closeBrowser.mjs'
 import { INSTALL_BUDGET_MS, LAUNCH_HOOK_TIMEOUT_MS } from './installBudget.mjs'
 
 
@@ -34,7 +37,10 @@ let WPlaywright = {
     findSystemChrome,
     getPlaywrightInfo,
     setBrowserTypeForTest,
+    denyBrowserForTest,
     onBrowserCreated,
+    getBrowserPid,
+    closeBrowser,
     INSTALL_BUDGET_MS,
     LAUNCH_HOOK_TIMEOUT_MS,
 }

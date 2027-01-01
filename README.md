@@ -14,7 +14,8 @@ A tool to launch Chromium-family browsers through Playwright with unified launch
 ## 何時用 / 不適用
 - 適用:Node.js 程式經本套件啟動 Chromium 系瀏覽器(`launchChromium`;持久設定檔用 `launchChromiumPersistent`),不直接依賴 `playwright`
 - 適用:安裝 Playwright 受管瀏覽器(`ensureChromium`,支援離線部署),或查找本機已安裝之 Chrome、Edge(`findSystemChrome`)
-- 適用:測試中以替身取代真瀏覽器(`setBrowserTypeForTest`),或以啟動後鉤子對每個瀏覽器套相同處理(`onBrowserCreated`)
+- 適用:測試中以替身取代真瀏覽器(`setBrowserTypeForTest`)或一律拒絕啟動(`denyBrowserForTest`),或以啟動後鉤子對每個瀏覽器套相同處理(`onBrowserCreated`)
+- 適用:限時關閉可能卡住之瀏覽器(`getBrowserPid`、`closeBrowser`)
 - 不適用:Firefox 與 WebKit
 - 不適用:只想把 HTML 繪成 png,請用 `w-html2png`
 - 不適用:以 HTTP API 操控 Chrome 與滑鼠鍵盤,請用 `w-screenctl`
@@ -32,7 +33,10 @@ A tool to launch Chromium-family browsers through Playwright with unified launch
 | WPlaywright.findSystemChrome | [opt], [opt.channel], [opt.executablePath], [opt.debug], [opt.funLog] | 以檔案存在判定系統Chrome或Edge之執行檔(路徑表同playwright-core); 不啟動瀏覽器; 永不拋錯 |
 | WPlaywright.getPlaywrightInfo |  | 取得診斷資訊(深凍結之防禦性複本, 與合併器之內部表不共用); 不啟動瀏覽器; 永不拋錯 |
 | WPlaywright.setBrowserTypeForTest | fake | 測試接縫: 以替身取代本套件所呼叫之BrowserType, 回傳還原函數; 不對外提供原始BrowserType |
+| WPlaywright.denyBrowserForTest |  | 測試接縫: 一律拒絕啟動瀏覽器, 供不得起真瀏覽器之測試於開頭掛上, 回傳還原函數與已拒絕次數之取得函數 |
 | WPlaywright.onBrowserCreated | hook | 註冊「瀏覽器建立後」之鉤子(可疊放), 回傳還原函數; 使用端以一行掛上, 不必各自包裝launch |
+| WPlaywright.getBrowserPid | browser, [opt], [opt.timeProbe], [opt.debug], [opt.funLog] | 取得瀏覽器之主行程識別碼(pid), 供closeBrowser於瀏覽器卡住時結束其行程; 不拋錯 |
+| WPlaywright.closeBrowser | browser, [opt], [opt.pid], [opt.timeClose], [opt.timeProbe], [opt.debug], [opt.funLog] | 限時關閉瀏覽器, 卡住者結束其行程; 不拋錯, 故可置於finally而不蓋掉原錯誤 |
 
 <!-- wpt:api:end -->
 
@@ -47,6 +51,8 @@ A tool to launch Chromium-family browsers through Playwright with unified launch
 > - `ignoreDefaultArgs: true` 不支援(視為 `[]`);`ignoreDefaultArgs` 內之功能開關樣式項目一律剔除;其內含與 Playwright 預設 disable 串完全相同之項,表示不要 Playwright 之預設清單(守門照加)。
 > - `ignoreAllDefaultArgs` 與 Playwright 內部之 `__testHook*` 鍵一律刪除;自用鍵(`autoInstall`、`installDeps`、`installTimeout`、`lang`、`debug`、`funLog`、`onTrace`)不轉傳;`channel`、`executablePath` 恆為輸出之鍵(未給時為 `undefined`,使 Playwright 之全域預設啟動選項無法蓋過);其餘鍵原樣轉傳給 Playwright。
 > - 實際呼叫 Playwright 之前(合併與一切回調之後)同步再檢一次環境;`PLAYWRIGHT_LEGACY_SCREENSHOT` 於合併後改變者依現值重新合併。
+
+> **相對路徑**:兩個啟動入口於被呼叫之當下,以當時之工作目錄把相對路徑轉為絕對路徑,其後切換工作目錄(`process.chdir`)不影響該次啟動。涵蓋 `userDataDir`,以及選項 `executablePath`、`artifactsDir`、`downloadsPath`、`tracesDir`、`storageState`(給檔案路徑者)、`recordHar.path`、`recordVideo.dir`、`clientCertificates` 各項之 `certPath`、`keyPath`、`pfxPath`;絕對路徑與空字串原樣。替身收到者亦為轉換後之值。`args` 內之路徑(如 `--log-file=…`)不處理,請自行給絕對路徑。`getChromiumLaunchOptions` 只供檢視,不轉換。
 
 > **啟動語系(`--lang`)**:Chromium 159(Playwright 1.65.1 之 revision 1255)起**不再繼承主機之系統語系**,應用程式語系預設為 en-US(Playwright 1.64.1 之 revision 1248,Chromium 156,繼承主機;其間之版本未逐一驗證;Playwright 1.66.1 之 revision 1260,Chromium 161,同為 en-US)。影響不只 `navigator.language`:generic 字族(`sans-serif` 等)依應用程式語系選字——例如 Windows 繁中主機上,`sans-serif` 之拉丁字由微軟正黑體變為 Arial、中文字由微軟正黑體變為 Microsoft YaHei(簡體字形),14px 單行之行高 19 → 16、寬度約 −6%,截圖與版面量測因而與 156 不同(159 與 161 實測相同)。Playwright 之 context 選項 `locale` 只改 `navigator.language`、**不改字型**,無法補救。故本套件於呼叫端**未給** `--lang` 時,命令列補恰一個 `--lang=<主機系統語系>`(取自 Node 之 `Intl.DateTimeFormat().resolvedOptions().locale`,如 `zh-TW`;取不到或不合語法時不補,不寫死任何語系),恢復 156 之行為:
 > - 呼叫端 `args` 已含 `--lang`(`--lang=…`、`-lang=…`、大小寫、無值皆算)者原樣保留、不另補。
@@ -107,7 +113,7 @@ await b1.close()
 let b2 = await wpw.launchChromium({ lang: false }) //不補--lang(Chromium 159起之預設en-US)
 await b2.close()
 
-//持久設定檔('' 表Playwright之暫存設定檔; 非空時須為絕對路徑)
+//持久設定檔('' 表Playwright之暫存設定檔; 相對路徑以呼叫當下之工作目錄為準)
 let context = await wpw.launchChromiumPersistent('', { headless: true })
 await context.close()
 
@@ -153,6 +159,42 @@ await Promise.all(pages.map(async (page, i) => {
 }))
 ```
 
+### 限時關閉(瀏覽器卡住時結束其行程)
+
+`browser.close()` 沒有時限:瀏覽器無回應時不會返回,`finally` 內等它即等於整支程式停住。啟動後隨即以 `getBrowserPid` 取得主行程識別碼(卡住之後就取不到了),再於 `finally` 改呼叫 `closeBrowser`:逾時仍未關閉而連線還在者,結束該瀏覽器之整棵行程樹。`closeBrowser` 不拋錯,故 `try` 內之原錯誤照常拋出:
+
+```alias
+import wpw from 'w-playwright'
+
+let browser = await wpw.launchChromium({ headless: true })
+let pid = await wpw.getBrowserPid(browser) //取不到為null
+try {
+    let page = await browser.newPage()
+    await page.goto('https://example.com')
+}
+finally {
+    let r = await wpw.closeBrowser(browser, { pid, timeClose: 10000 })
+    if (r !== 'closed') {
+        console.log(`close browser: ${r}`)
+    }
+}
+```
+
+| 結果 | 意義 |
+|---|---|
+| `'closed'` | 已關閉(`close()` 失敗或未返回,而連線已斷者亦是) |
+| `'killed'` | 已結束行程,且已斷線 |
+| `'unconfirmed'` | 已結束行程,但限時內未見斷線 |
+| `'failed'` | 結束行程之指令失敗或逾時,仍連線 |
+| `'no-pid'` | 沒有可用之 `pid`(或 `browser` 不是物件),未結束任何行程 |
+| `'gone'` | 結束行程之前(或指令失敗時)已斷線,未結束任何行程 |
+| `'unverified'` | 判不出是否仍連線,未結束任何行程 |
+
+- **只結束自己之瀏覽器**:`pid` 只認由 `getBrowserPid` 自**同一個** `browser` 物件取得者,其他數字(即使正確)視為未給;且只在仍連線時才結束行程(行程結束後,其識別碼會由系統配給他人)。
+- **時限**:`timeClose`(預設 10000 毫秒)為等待關閉之上限,`timeProbe`(預設 5000 毫秒)為結束行程之指令與其後等待斷線各自之上限;整體至多約 `timeClose` 加兩倍 `timeProbe`。給 `0` 表不限。
+- **重複或同時呼叫**:各自得結果字串,行程只結束一次。
+- **適用範圍**:`launchChromium` 於本機啟動之 `Browser`。`launchChromiumPersistent` 回傳者為 `BrowserContext`,不適用;連到他機之瀏覽器亦不適用(識別碼屬於他機)。
+
 ## API
 
 | 函數 | 回傳 | 失敗通道 |
@@ -164,11 +206,14 @@ await Promise.all(pages.map(async (page, i) => {
 | `findSystemChrome(opt)` | 絕對路徑或 `''` | 永不拋錯 |
 | `getPlaywrightInfo()` | 深凍結之診斷資訊 `{ coreVersion, tableVersion, tableMatch, guardFeatures, defaultDisableFeatures, defaultEnableFeatures, systemLang, systemChrome: { path, version } }`(`systemLang` 為呼叫端未給 `--lang` 時預設補入之主機系統語系,取不到為 `''`) | 永不拋錯 |
 | `setBrowserTypeForTest(fake)` | 還原函數(**替換**,非疊放) | `fake` 不符即同步 throw `E_ARG` |
+| `denyBrowserForTest()` | `{ restore, denied }`:還原函數,與取得已拒絕次數之函數(見下) | 永不拋錯 |
+| `getBrowserPid(browser, opt)` | `Promise<Number>`:主行程識別碼,取不到為 `null`(見〈限時關閉〉) | 不 reject |
+| `closeBrowser(browser, opt)` | `Promise<String>`:結果字串(見〈限時關閉〉) | 不 reject |
 | `onBrowserCreated(hook)` | 還原函數(**可疊放**之「瀏覽器建立後」鉤子,見〈啟動後鉤子〉) | `hook` 非函數即同步 throw `E_ARG`;鉤子失敗時啟動 reject `E_LAUNCH_HOOK` |
 | `INSTALL_BUDGET_MS` | 常數(毫秒,15 分鐘):單次安裝之整體上限 | — |
 | `LAUNCH_HOOK_TIMEOUT_MS` | 常數(毫秒,約 19.2 分鐘):使用端測試之 `before`(內含可能遇首次安裝之啟動)建議時限 | — |
 
-啟動入口之順序(兩者一致):快照 opt(每鍵只讀一次)→ 環境檢查(`E_ENV`)→ 版本檢查(`E_PW_VERSION`)→ 登入守門(`E_LOGON_GUARD`,見下;有 `setBrowserTypeForTest` 之替身時不於此檢查,改於替身之 `next()`、`next(o)` 真啟動前檢查一次)→ 合併 → 呼叫 Playwright(或測試替身)→ 受管瀏覽器缺檔時依 `autoInstall` 安裝一次(裝完而執行檔不在者,刪除標記檔後再裝一次)再啟動一次、Linux 缺系統相依時依 `installDeps` 安裝一次再啟動一次(兩者共用整體上限)→ 對最終回傳之瀏覽器依序套 `onBrowserCreated` 之鉤子(見〈啟動後鉤子〉)。
+啟動入口之順序(兩者一致):快照 opt(每鍵只讀一次,相對路徑於此時轉為絕對)→ 環境檢查(`E_ENV`)→ 版本檢查(`E_PW_VERSION`)→ 登入守門(`E_LOGON_GUARD`,見下;有 `setBrowserTypeForTest` 之替身時不於此檢查,改於替身之 `next()`、`next(o)` 真啟動前檢查一次)→ 合併 → 呼叫 Playwright(或測試替身)→ 受管瀏覽器缺檔時依 `autoInstall` 安裝一次(裝完而執行檔不在者,刪除標記檔後再裝一次)再啟動一次、Linux 缺系統相依時依 `installDeps` 安裝一次再啟動一次(兩者共用整體上限)→ 對最終回傳之瀏覽器依序套 `onBrowserCreated` 之鉤子(見〈啟動後鉤子〉)。
 
 `opt`(兩個啟動入口):Playwright `chromium.launch`(或 `launchPersistentContext`)之選項,加上自用鍵 `autoInstall`(布林,預設 false)、`installDeps`(布林,預設 false;只於 Linux 作用,見〈Installation〉)、`installTimeout`(`autoInstall` 之整體安裝上限毫秒,0～2147483647,數字字串轉值後使用,預設 `INSTALL_BUDGET_MS`;明確給 `0` 才不限,負者〔含 `-0` 與字串 `'-0'`〕與過小而轉值後為 0 之字串〔如 `'1e-999'`〕皆無效而用預設;受管瀏覽器與 Linux 系統相依之各次安裝共用)、`lang`(語系字串或 `false`,預設未給＝主機系統語系;見〈Core〉啟動語系)、`debug`(布林,預設 false)、`funLog`、`onTrace`。`args`、`ignoreDefaultArgs`、`headless`(預設 true)、`channel`(`chromium`、`chrome-for-testing`、`chrome`、`chrome-beta`、`chrome-dev`、`chrome-canary`、`msedge`、`msedge-beta`、`msedge-dev`、`msedge-canary`)、`executablePath` 由本套件檢測;非預期之值視為未給、改用預設,`debug: true` 時以固定詞彙提示(不含傳入之值;同函數同鍵同原因每行程一次;有 `funLog` 交 `funLog('warn', 訊息)`,否則 `console.warn`)。`opt` 本身須為一般物件(原型為 `null`,或原型之原型為 `null`;他領域〔如 `node:vm`〕建立者亦可);陣列、類別實例等整份視為未給,其自有之 `debug` 為 `true` 時同樣提示。其餘鍵原樣轉傳,由 Playwright 檢查(其拒絕經 `E_LAUNCH`)。
 
@@ -182,6 +227,7 @@ await Promise.all(pages.map(async (page, i) => {
 | `E_LAUNCH_TIMEOUT`／`E_LAUNCH` | Playwright 啟動逾時／其他失敗(含自動安裝後仍缺檔、系統通道缺檔) |
 | `E_INSTALL` | 安裝失敗、無法啟動、逾時,或裝完而執行檔不在(訊息見下表) |
 | `E_LAUNCH_HOOK` | `onBrowserCreated` 之鉤子拋錯或 reject(瀏覽器已先關閉;訊息固定為 `browser launch hook failed`,不附原錯誤) |
+| `E_BROWSER_DENIED` | 裝有 `denyBrowserForTest` 而沒有替身(訊息固定為 `browser launch is denied by denyBrowserForTest`) |
 
 `E_INSTALL` 之訊息(固定詞彙,不含安裝子行程之輸出;要看輸出請給 `funLog`,標籤 `'install-output'`):
 
@@ -199,7 +245,21 @@ await Promise.all(pages.map(async (page, i) => {
 
 事件發出之時點:`env-reject`、`version-reject` 與 `ensureChromium` 之第一個 `install-start`(起不了安裝子行程者含其 `install-fail`)於函數返回 Promise **之前**同步發出;`launch-options`、`logon-reject` 與其餘事件於返回**之後**才發出,有無 `setBrowserTypeForTest` 之替身皆同,故可於取得 Promise 之後才備妥收集 `launch-options` 之處。
 
-`setBrowserTypeForTest(fake)`:同一行程內以替身取代本套件所呼叫之 BrowserType(使用端之 src 與測試皆經主檔,同時生效),回還原函數;不對外提供原始 BrowserType。替身收到**合併後**之選項:`fake.launch(mergedOpt, next)`、`fake.launchPersistentContext(userDataDir, mergedOpt, next)`(以原 `fake` 為 `this`;方法只讀一次);`next()` 以同一份合併後選項(深複本,替身改寫其收到之物件不影響)呼叫真 Playwright(包裝真啟動以掛頁面鉤子者用之),`next(o)` 對 `o` 重走完整流程(環境、版本、合併、真啟動前之登入守門)後呼叫真 Playwright;`next` 內之本套件錯誤(如 `E_ENV`)原樣往外。替身之拋錯依真啟動之規則轉為固定詞彙錯誤。多次設定時最後設定且未還原者生效,還原不必依序。依賴樹有兩份本套件時只作用於呼叫者那一份,使用端之接線測試須斷言替身確被呼叫。
+`setBrowserTypeForTest(fake)`:同一行程內以替身取代本套件所呼叫之 BrowserType(使用端之 src 與測試皆經主檔,同時生效),回還原函數;不對外提供原始 BrowserType。替身收到**合併後**之選項:`fake.launch(mergedOpt, next)`、`fake.launchPersistentContext(userDataDir, mergedOpt, next)`(以原 `fake` 為 `this`;方法只讀一次);`next()` 以同一份合併後選項(深複本,替身改寫其收到之物件不影響)呼叫真 Playwright(包裝真啟動以掛頁面鉤子者用之),`next(o)` 對 `o` 重走完整流程(環境、版本、合併、真啟動前之登入守門)後呼叫真 Playwright;`next` 內之本套件錯誤(如 `E_ENV`)原樣往外。替身之拋錯依真啟動之規則轉為固定詞彙錯誤。多次設定時最後設定且未還原者生效,還原不必依序。依賴樹有兩份本套件時只作用於呼叫者那一份,使用端之接線測試須斷言替身確被呼叫。**替身全部還原之後,再啟動者即用真的啟動器**:案失敗、逾時或提前結束而留下之流程,會於還原後開出真的瀏覽器;不得起真瀏覽器之測試,另於開頭裝 `denyBrowserForTest`(見下)。
+
+- **一律拒絕啟動(`denyBrowserForTest()`)**:裝在全部替身之下(不論先後),沒有替身時 `launchChromium`、`launchChromiumPersistent` 皆 reject `E_BROWSER_DENIED`,不讀登入守門、不安裝、不啟動;有替身者照常由替身處理,還原後回到拒絕。替身之 `next()`、`next(o)` 為明確要求真啟動,**不經本層**;`ensureChromium` 亦不受影響。重複呼叫各為獨立之一層,任一層未還原即仍拒絕。於測試之共用處裝上即可,結束時斷言沒有被拒者:
+
+```alias
+import assert from 'assert/strict'
+import wpw from 'w-playwright'
+
+let deny = wpw.denyBrowserForTest()
+//... 各案自設替身(setBrowserTypeForTest)並於案末還原 ...
+assert.equal(deny.denied(), 0) //各案之外沒有任何啟動; 不為0表示有流程於替身還原後仍要啟動瀏覽器
+deny.restore()
+```
+
+- **核對送出之選項**:`assert.deepStrictEqual(收到者, wpw.getChromiumLaunchOptions(應給之選項))`,`收到者` 為替身之 `mergedOpt`;守門參數、補入之語系與合併之順序皆已含在右側,不必各自列出。相對路徑之鍵(見〈Core〉相對路徑)替身收到者為絕對路徑,故 `應給之選項` 內請給絕對路徑。
 
 - **有替身時一律不安裝**:替身本身與其 `next()`、`next(o)` 之真啟動皆然,`autoInstall`、`installDeps` 不生效;缺檔為 `E_BROWSER_MISSING`(訊息為 `managed browser (<種類>) is not installed: call ensureChromium({ kind: '<種類>' }) first`),缺 Linux 系統相依為 `E_LAUNCH`。測試要經 `next()` 真啟動者,先 `await wpw.ensureChromium()`。
 - **登入守門只在真啟動前檢查**:有替身時略過前置檢查,於 `next()`、`next(o)` 真啟動前依實際啟動之種類判定一次(先有 `launch-options` 事件,被拒者其後為 `logon-reject`);替身不呼叫 `next` 者不受守門影響(開啟守門之環境內,接線測試不會因錯誤密碼次數而被拒)。
@@ -281,6 +341,17 @@ let r = await readBadPassword() //{ ok, bad, locked }; 非Windows或讀不到時
 ```
 
 ## Breaking changes
+
+**相對路徑以呼叫當下之工作目錄為準,回調只傳回有 `then` 之物件者不再被啟動**(晚於 1.0.22)
+
+路徑皆給絕對路徑,且 `onTrace`、`funLog` 為一般函數或 async 函數者,結果不變。
+
+| 項目 | 改前 | 改後 | 使用端該怎麼改 |
+|---|---|---|---|
+| `userDataDir` 與選項內之路徑鍵(見〈Core〉相對路徑)為相對路徑,而啟動進行中切換了工作目錄 | 可能用到切換後之夾:設定檔建在別處,或執行了另一夾內之同名執行檔 | 一律以呼叫當下之工作目錄為準 | 不需改 |
+| `setBrowserTypeForTest` 之替身所收之 `userDataDir` 與路徑鍵為相對路徑者 | 原字串 | 絕對路徑 | 對替身收到之相對路徑作相等斷言者,改比對 `path.resolve(…)` |
+| 給相對之 `downloadsPath` 時,`download.path()` 所得 | 相對路徑 | 絕對路徑 | 不需改;以字串比對者依此調整 |
+| `onTrace`、`funLog` 回傳只有 `then` 之物件(不是 Promise,如資料庫之查詢建構器) | 呼叫其 `then`,查詢因而被執行 | 視為一般回傳值,不呼叫其 `then` | 要執行者於回調內自行 `await` 或呼叫 `then` |
 
 **有替身時之事件時點與缺檔訊息,選項內名為 `__proto__` 之自有鍵**(晚於 1.0.21)
 

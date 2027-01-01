@@ -50,8 +50,8 @@ describe('unit-pkg', function() {
         assert.strict.deepStrictEqual(pkg.scripts.test, 'mocha --parallel "test/*.test.mjs" --timeout 180000')
     })
 
-    it('主檔default匯出8個函數與2個常數(毫秒之數字)', function() {
-        assert.strict.deepStrictEqual(Object.keys(wpw), ['launchChromium', 'launchChromiumPersistent', 'getChromiumLaunchOptions', 'ensureChromium', 'findSystemChrome', 'getPlaywrightInfo', 'setBrowserTypeForTest', 'onBrowserCreated', 'INSTALL_BUDGET_MS', 'LAUNCH_HOOK_TIMEOUT_MS'])
+    it('主檔default匯出11個函數與2個常數(毫秒之數字)', function() {
+        assert.strict.deepStrictEqual(Object.keys(wpw), ['launchChromium', 'launchChromiumPersistent', 'getChromiumLaunchOptions', 'ensureChromium', 'findSystemChrome', 'getPlaywrightInfo', 'setBrowserTypeForTest', 'denyBrowserForTest', 'onBrowserCreated', 'getBrowserPid', 'closeBrowser', 'INSTALL_BUDGET_MS', 'LAUNCH_HOOK_TIMEOUT_MS'])
         for (let k of Object.keys(wpw)) {
             if (k === 'INSTALL_BUDGET_MS' || k === 'LAUNCH_HOOK_TIMEOUT_MS') {
                 assert.ok(Number.isSafeInteger(wpw[k]) && wpw[k] > 0, k)

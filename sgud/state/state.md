@@ -2,13 +2,12 @@
 
 本檔記載當前已開發功能之最新狀態(只記現況、不寫過程;過程見 `sgud/exp/experience.md`).藍圖見 `sgud/rule/rulebook.md`.
 
-- 最近一輪(fh1951,2026-12-31,晚於 1.0.21):
-  - 選項之自有鍵名為 `__proto__` 者照其他鍵處理:列入未知鍵警告、交給 playwright-core 與替身,不改變複本之原型(R-PW-SEAM).
-  - 有替身時 `launch-options` 亦於啟動函數返回之後才發出,各事件之時點寫入帳本(R-PW-TRACE).
-  - 不自動安裝之路徑,`E_BROWSER_MISSING` 之訊息只建議先呼叫 `ensureChromium(…)`(R-PW-ERR).
-  - 文件:`install-error` 之 `exitCode` 為 0 之情形;README〈同時截圖之須知〉.
-  - 驗證:`npm test` 全套 341 passing、0 failing(2026-12-31,含 `api-autoInstall` 真下載 4 案與 `api-realChromeGuard` 真 Chrome 案,無頭);改動行之機械變異 23 項:殺死 17、補案或單檔重跑後轉為殺死 5、懸置而偵測 1.
-- 更早各輪(含 wp1920)之更新、驗證與全套紀錄見 `state_rounds_20261229.md`(前一次全套:2026-12-26,319 passing、0 failing、0 pending,含真下載與真 Chrome 案).版本以 `package.json` 為準;發布與 `dist` 由發布流程產製.
+- 最近一輪(2027-01-01,晚於 1.0.22):
+  - 相對路徑於呼叫當下定案(R-PW-ABSPATH);`onTrace`、`funLog` 回傳只有 `then` 之物件者不啟動(R-PW-NOWAIT).
+  - 新增 `denyBrowserForTest`(R-PW-DENY)、`getBrowserPid`、`closeBrowser`(R-PW-CLOSE);使用端之接線測試可用一行斷言(R-PW-WIRING).
+  - 驗證:`npm test` 全套 422 passing、0 failing(2027-01-01,含 `api-autoInstall` 真下載案與 `api-realChromeGuard` 真 Chrome 案,無頭);改動行之機械變異 363 項:殺死 329,補案、改寫或加長時限重跑後轉為殺死 28,等價 6.
+  - **未驗**:`closeBrowser` 之有頭、真 Chrome 與非 Windows.
+- 更早各輪(含 fh1951)之更新、驗證與全套紀錄見 `state_rounds_20261229.md`(最近一次含真下載與真 Chrome 案之全套:2026-12-31,341 passing、0 failing).版本以 `package.json` 為準;發布與 `dist` 由發布流程產製.
 - 依賴:`playwright-core` 精確 `1.66.1`(內建 Chromium 161.0.8219.4、revision 1260;Windows 佔用:headless shell 約 323.5 MiB、完整 Chromium 約 687.1 MiB,1.65.2 時為 296.1、451.9 MiB);dev `w-package-tools`.不依 wsemi.
 
 ## 功能與帳本條目
@@ -28,12 +27,16 @@
 | 執行期登入守門 | R-PW-LOGON | 完成 | `unit-logonGuard`、`api-realChromeGuard`(子行程開啟) |
 | 測試接縫(替換,非疊放;替身與其 `next()`、`next(o)` 皆不安裝;呼叫當下取得) | R-PW-SEAM | 完成 | `unit-setBrowserTypeForTest`、`api-pwDrift` |
 | 啟動後鉤子 `onBrowserCreated`(可疊放;兩入口×真／替身 4 條路徑單一包裝 `withHooks`;與 `setBrowserTypeForTest` 正交;失敗先關閉再 `E_LAUNCH_HOOK`;`onTrace` 增 `browser-hook`／`browser-hook-failed`) | R-PW-HOOK 01～10 | 完成(真 headless shell 驗證;變異 H01～H18 皆轉紅;**使用端尚未改用**,由主控另派) | `unit-onBrowserCreated`、`api-onBrowserCreated` |
+| 一律拒絕啟動 `denyBrowserForTest`(恆在全部替身之下;`next()`、`ensureChromium` 不經本層) | R-PW-DENY | 完成(**使用端尚未改用**) | `unit-denyBrowserForTest` |
+| 相對路徑於呼叫當下定案(`userDataDir` 與選項內之路徑鍵;`args` 內者刻意不處理) | R-PW-ABSPATH | 完成 | `unit-absPath` |
+| 不等結果之回調(只有 `then` 之物件不啟動) | R-PW-NOWAIT | 完成 | `unit-callNoWait` |
+| 取得行程識別碼與限時關閉 `getBrowserPid`、`closeBrowser` | R-PW-CLOSE 01～07 | 完成(真 headless shell 懸置主行程驗過;有頭、真 Chrome、非 Windows 未驗;**使用端尚未改用**) | `unit-closeBrowser`、`api-closeBrowser` |
 | 安裝預算(`INSTALL_BUDGET_MS`＝15 分鐘為 `autoInstall`／`ensureChromium` 之實際預設上限;`opt.installTimeout`;各安裝子行程共用;並行之等候計入;`LAUNCH_HOOK_TIMEOUT_MS`＝1150000) | R-PW-BUDGET 01～07 | 完成(假時鐘驗恰於預算逾時;真安裝子行程以「持有中之鎖」驗上限、不下載;變異 B01～B14 與備援 B01b、B13 皆轉紅) | `unit-installBudget`、`api-installBudget` |
 | 子行程隱藏視窗 | R-PW-HIDE | 完成(3 處) | `unit-pkg` |
 | 不依 wsemi | R-PW-NOWSEMI | 完成 | `unit-pkg` |
 | 真瀏覽器守門驗證 | R-PW-REAL | 完成(見下表) | `api-realChromeGuard`(常駐)、`test/tools/guardProbe.mjs`(一次性) |
 | 全庫:只經 w-playwright | R-PW-ONLY | **未做**(遷移輪 M1～M6) | 盤點指令見帳本 |
-| 全庫:使用端接線測試 | R-PW-WIRING | **未做**(遷移輪) | — |
+| 全庫:使用端接線測試 | R-PW-WIRING | 部分完成(2027-01-01 盤點:18 個使用端已有,9 個沒有;斷言之一行寫法見帳本與 README) | 各使用端之接線測試 |
 
 ## 守門之實證(Windows 11;皆無頭;經本套件合併參數;錯誤密碼次數前後讀取;下表為 Playwright 1.66.1 下之結果;舊版之結果見經驗檔)
 

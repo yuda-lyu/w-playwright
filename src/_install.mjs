@@ -198,38 +198,52 @@ function budgetLeft(total, t0, now = Date.now) {
 
 /**
  * 結束子行程樹並等待其完成(Windows以taskkill /T /F並等其結束; 其餘以行程群組SIGKILL, 子行程以detached起而為群組之首); 永不reject
+ *
+ * @param {Object} cp 輸入子行程, 取其pid與kill
+ * @param {String} platform 輸入平台
+ * @param {Function} sp 輸入起子行程之函數
+ * @param {Function} kill 輸入送訊號之函數(pid, 訊號名)
+ * @param {Number} [limit] 輸入等待taskkill之上限毫秒(0表不限), 到期即終止該taskkill: 結束瀏覽器者用, 逾期後其識別碼可能已配給他人; 未給(結束安裝子行程者)則於KILL_WAIT_MAX後不再等它而任其完成
+ * @returns {Promise} 回傳Promise, resolve回傳結束之指令是否成功(布林)
  */
-function killTree(cp, platform, sp, kill) {
+function killTree(cp, platform, sp, kill, limit) {
     return new Promise((resolve) => {
         let ended = false
-        let end = () => {
+        let t = null
+        let end = (ok) => {
             if (ended) {
                 return
             }
             ended = true
             clearTimeout(t)
-            resolve()
+            resolve(ok)
         }
         let k = null
-        let t = setTimeout(() => {
-            //taskkill自己亦未結束: 不再等它, 使呼叫端行程可以結束
-            abandon(k)
-            end()
-        }, KILL_WAIT_MAX)
+        let ms = limit === undefined ? KILL_WAIT_MAX : limit
+        if (ms > 0) {
+            t = setTimeout(() => {
+                //taskkill自己亦未結束: 不再等它, 使呼叫端行程可以結束
+                if (limit !== undefined) {
+                    k.kill()
+                }
+                abandon(k)
+                end(false)
+            }, ms)
+        }
         try {
             if (!cp || !cp.pid) {
-                end()
+                end(false)
                 return
             }
             if (platform === 'win32') {
                 let tk = process.env.SystemRoot ? path.join(process.env.SystemRoot, 'System32', 'taskkill.exe') : 'taskkill'
                 k = sp(tk, ['/pid', String(cp.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' })
                 if (k && typeof k.on === 'function') {
-                    k.on('error', end)
-                    k.on('close', end)
+                    k.on('error', () => end(false))
+                    k.on('close', (code) => end(code === 0))
                 }
                 else {
-                    end()
+                    end(false)
                 }
             }
             else {
@@ -237,16 +251,13 @@ function killTree(cp, platform, sp, kill) {
                     kill(-cp.pid, 'SIGKILL')
                 }
                 catch (err) {
-                    try {
-                        cp.kill('SIGKILL')
-                    }
-                    catch (err2) {}
+                    cp.kill('SIGKILL')
                 }
-                end()
+                end(true)
             }
         }
         catch (err) {
-            end()
+            end(false)
         }
     })
 }
@@ -526,5 +537,6 @@ export {
     getMarkerPath,
     budgetLeft,
     getExitMsg,
+    killTree,
     runInstall
 }

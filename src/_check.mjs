@@ -178,19 +178,38 @@ function snapshotOpt(opt) {
 
 
 /**
+ * 是否為Promise(同wsemi ispm): 標籤為Promise(含他領域與子類別), 或為帶then而不帶subscribe之函數; 只有then之一般物件不是
+ */
+function isPm(v) {
+    let c = Object.prototype.toString.call(v)
+    return c === '[object Promise]' || (c === '[object Function]' && typeof v.subscribe !== 'function' && typeof v.then === 'function')
+}
+
+
+/**
+ * 呼叫使用端之函數而不等待其結果: 於呼叫當下同步執行(不帶接收者), 回傳值不用; 同步拋錯與回傳之Promise失敗皆忽略
+ *
+ * 行為同wsemi pm2resolve(fn)(...args)而不取其結果: 只有then之物件視為一般回傳值, 不呼叫其then(呼叫即啟動惰性之查詢等)
+ */
+function callNoWait(fn, ...args) {
+    try {
+        let r = fn(...args)
+        if (isPm(r)) {
+            r.then(null, () => {})
+        }
+    }
+    catch (err) {}
+}
+
+
+/**
  * 呼叫觀察回調(dspec計時器§2): 同步、不帶接收者、拋錯與rejection皆忽略、回傳值不用; 事件物件凍結
  */
 function callTrace(onTrace, ev) {
     if (typeof onTrace !== 'function') {
         return
     }
-    try {
-        let r = onTrace(Object.freeze(ev)) //區域變數之一般呼叫, 不帶接收者
-        if (r && typeof r.then === 'function') {
-            r.then(null, () => {})
-        }
-    }
-    catch (err) {}
+    callNoWait(onTrace, Object.freeze(ev))
 }
 
 
@@ -201,13 +220,7 @@ function callFunLog(funLog, label, safe, detail) {
     if (typeof funLog !== 'function') {
         return
     }
-    try {
-        let r = funLog(label, safe, detail)
-        if (r && typeof r.then === 'function') {
-            r.then(null, () => {})
-        }
-    }
-    catch (err) {}
+    callNoWait(funLog, label, safe, detail)
 }
 
 
@@ -446,6 +459,7 @@ export {
     parseTimer,
     readArray,
     snapshotOpt,
+    callNoWait,
     callTrace,
     callFunLog,
     warn,

@@ -10,19 +10,23 @@ import {
 } from './_pw.mjs'
 import { callTrace, callFunLog, makeErr, isOwnErr, isO1 } from './_check.mjs'
 import { parseLaunchOpt, mergeParsed, browserKindOf } from './getChromiumLaunchOptions.mjs'
+import { toAbsPath, absLaunchPaths } from './_absPath.mjs'
 import { runInstall, budgetLeft } from './_install.mjs'
 import { INSTALL_BUDGET_MS } from './installBudget.mjs'
 import { checkLogonGuard, isLogonGuardOn } from './_logonGuard.mjs'
 
 
 //_launchCore, 兩個啟動入口之共同流程(內部; 原則4兩入口同一順序):
-//①快照opt → ②環境檢查(E_ENV) → ③版本檢查(E_PW_VERSION) → ④登入守門(E_LOGON_GUARD) → ⑤合併 → ⑥呼叫BrowserType(或測試替身) → ⑦缺檔時依autoInstall安裝一次再啟動一次(整體有時限) → ⑧對最終回傳之瀏覽器依序套onBrowserCreated之鉤子
+//①快照opt(相對路徑於此時轉為絕對) → ②環境檢查(E_ENV) → ③版本檢查(E_PW_VERSION) → ④登入守門(E_LOGON_GUARD) → ⑤合併 → ⑥呼叫BrowserType(或測試替身) → ⑦缺檔時依autoInstall安裝一次再啟動一次(整體有時限) → ⑧對最終回傳之瀏覽器依序套onBrowserCreated之鉤子
 //⑥之前另做最後檢查(同步): 環境再檢、預設enable之環境變數變動即重新合併; 真BrowserType之每次呼叫(含安裝後重試、替身之next()、next(o))皆先重讀登入守門
 //有替身時略過④(替身不一定真啟動), 由next()、next(o)真啟動前之重讀判定, 各只讀一次; 替身與其next()、next(o)皆不安裝(⑦)
 
 
-//overrides, setBrowserTypeForTest設定之替身堆疊(空表用playwright-core之chromium; 生效者為堆疊頂)
+//overrides, setBrowserTypeForTest設定之替身堆疊(生效者為堆疊頂; 空者依denies, 兩者皆空才用playwright-core之chromium)
 let overrides = []
+
+//denies, denyBrowserForTest裝上之拒絕層(項為{ n }, n為該層生效期間已拒絕之次數); 恆在全部替身之下, 沒有替身時才生效
+let denies = []
 
 //hooks, onBrowserCreated註冊之鉤子(依註冊順序; 項為{ hook })
 let hooks = []
@@ -48,10 +52,10 @@ let reNotDiag = /^(?:<launching> |\[pid=\d+\]\[(?:out|err)\] )/
 
 
 /**
- * 取得、加入、移除替身(內部, setBrowserTypeForTest用); 替身項為{ launch, launchPersistentContext, self }
+ * 取得、加入、移除替身(內部, setBrowserTypeForTest用); 替身項為{ launch, launchPersistentContext, self }, 沒有替身而有拒絕層時為一律拒絕者
  */
 function getOverride() {
-    return overrides.length > 0 ? overrides[overrides.length - 1] : null
+    return overrides.length > 0 ? overrides[overrides.length - 1] : getDenial()
 }
 function pushOverride(entry) {
     overrides.push(entry)
@@ -61,6 +65,32 @@ function removeOverride(entry) {
     if (i >= 0) {
         overrides.splice(i, 1)
     }
+}
+
+
+/**
+ * 取得(無者為null)、加入、移除拒絕層(內部, denyBrowserForTest用)
+ *
+ * 取得者為替身項之形式: 走與替身相同之流程, 故不讀登入守門、不安裝; 被呼叫時當下各層之次數皆加1, 並以E_BROWSER_DENIED失敗
+ */
+function getDenial() {
+    let ds = denies
+    if (ds.length === 0) {
+        return null
+    }
+    let deny = async () => {
+        for (let d of ds) {
+            d.n++
+        }
+        throw makeErr('E_BROWSER_DENIED', 'browser launch is denied by denyBrowserForTest')
+    }
+    return { launch: deny, launchPersistentContext: deny, self: null }
+}
+function pushDenial(entry) {
+    denies = [...denies, entry]
+}
+function removeDenial(entry) {
+    denies = denies.filter((v) => v !== entry)
 }
 
 
@@ -309,8 +339,10 @@ async function guardLogon(st, kind) {
  */
 async function prepare(fn, opt, viaFake) {
 
-    //①快照
+    //①快照, 相對路徑以呼叫當下之工作目錄定案(先於任何等待)
     let st = parseLaunchOpt(opt, fn)
+    st.executablePath = toAbsPath(st.executablePath)
+    st.rest = absLaunchPaths(st.rest)
 
     //②環境
     let envBad = checkEnv()
@@ -458,7 +490,7 @@ async function runLaunch(opt, fn = 'launchChromium', useOverride = true) {
 
 
 /**
- * launchChromiumPersistent之本體
+ * launchChromiumPersistent之本體; userDataDir須已為絕對路徑或''(由launchChromiumPersistent轉換)
  */
 async function runLaunchPersistent(userDataDir, opt, fn = 'launchChromiumPersistent', useOverride = true) {
     let fake = useOverride ? getOverride() : null
@@ -492,6 +524,8 @@ export {
     getOverride,
     pushOverride,
     removeOverride,
+    pushDenial,
+    removeDenial,
     getHooks,
     pushHook,
     removeHook,

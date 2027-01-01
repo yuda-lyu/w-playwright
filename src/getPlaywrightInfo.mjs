@@ -2,20 +2,7 @@ import pwDefaults from './pwDefaults.mjs'
 import { pwState, isTableMatch } from './_pw.mjs'
 import { findChromeCore, readVersionDir } from './_findChrome.mjs'
 import { getSystemLang } from './getChromiumLaunchOptions.mjs'
-
-
-/**
- * 深凍結
- */
-function deepFreeze(o) {
-    for (let k of Object.keys(o)) {
-        let v = o[k]
-        if (v !== null && typeof v === 'object') {
-            deepFreeze(v)
-        }
-    }
-    return Object.freeze(o)
-}
+import deepFreeze from './_deepFreeze.mjs'
 
 
 /**
